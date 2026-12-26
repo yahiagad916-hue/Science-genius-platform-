@@ -64,9 +64,8 @@
     "order": 1,
     "video": {
       "type": "file",
-      "url": "/uploads/videos/lesson-placeholder.mp4",
-      "src": "/uploads/videos/lesson-placeholder.mp4",
-      "placeholder": true
+      "src": "/uploads/videos/fbrk-frz-nfr-lesson.mp4",
+      "url": "/uploads/videos/fbrk-frz-nfr-lesson.mp4"
     },
     "sheet": {
       "path": "/uploads/sheets/sample-sheet.pdf",

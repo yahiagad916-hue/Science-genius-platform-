@@ -1,0 +1,4 @@
+test
+seed
+*.log
+data/*.tmp-*

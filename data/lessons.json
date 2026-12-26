@@ -1,0 +1,97 @@
+[
+  {
+    "id": "ls_reactions",
+    "courseId": "co_science_prep3",
+    "title": "أنواع التفاعلات الكيميائية",
+    "description": "الاتحاد والتحلل والإحلال البسيط والمزدوج — وإزاي تعرف نوع التفاعل من المعادلة في ثانية.",
+    "order": 1,
+    "video": {
+      "type": "file",
+      "url": "/uploads/videos/lesson-placeholder.mp4",
+      "src": "/uploads/videos/lesson-placeholder.mp4",
+      "placeholder": true
+    },
+    "sheet": {
+      "path": "/uploads/sheets/sample-sheet.pdf",
+      "name": "شيت نموذجي — نسخة تجريبية.pdf",
+      "size": 87628
+    },
+    "sheetFile": null
+  },
+  {
+    "id": "ls_pressure",
+    "courseId": "co_science_prep3",
+    "title": "الضغط = القوة ÷ المساحة",
+    "description": "قاعدة واحدة بتحل كل أسئلة الضغط: القوة والمساحة بيمشوا في اتجاهين مختلفين، والنتيجة بتتغير على طول.",
+    "order": 2,
+    "video": {
+      "type": "file",
+      "url": "/uploads/videos/lesson-placeholder.mp4",
+      "src": "/uploads/videos/lesson-placeholder.mp4",
+      "placeholder": true
+    },
+    "sheet": {
+      "path": "/uploads/sheets/sample-sheet.pdf",
+      "name": "شيت نموذجي — نسخة تجريبية.pdf",
+      "size": 87628
+    },
+    "sheetFile": null
+  },
+  {
+    "id": "ls_english1",
+    "courseId": "co_eng_prep3",
+    "title": "Unit 1 · Lesson 1: Beyond My Looks",
+    "description": "الوحدة الأولى (Personal Identity): كلمات الدرس، القراءة، وتدريبات على اللي فهمته.",
+    "order": 1,
+    "video": {
+      "type": "file",
+      "url": "/uploads/videos/lesson-placeholder.mp4",
+      "src": "/uploads/videos/lesson-placeholder.mp4",
+      "placeholder": true
+    },
+    "sheet": {
+      "path": "/uploads/sheets/sample-sheet.pdf",
+      "name": "شيت نموذجي — نسخة تجريبية.pdf",
+      "size": 87628
+    },
+    "sheetFile": null
+  },
+  {
+    "id": "ls_chem1",
+    "courseId": "co_chem_sec3",
+    "title": "التحليل الكيميائي — الرواسب والألوان",
+    "description": "فبرك، فرز، نفر: تلات كلمات بتحفظ بيهم كل رواسب الباب التاني وألوانها.",
+    "order": 1,
+    "video": {
+      "type": "file",
+      "url": "/uploads/videos/lesson-placeholder.mp4",
+      "src": "/uploads/videos/lesson-placeholder.mp4",
+      "placeholder": true
+    },
+    "sheet": {
+      "path": "/uploads/sheets/sample-sheet.pdf",
+      "name": "شيت نموذجي — نسخة تجريبية.pdf",
+      "size": 87628
+    },
+    "sheetFile": null
+  },
+  {
+    "id": "ls_spring",
+    "courseId": "co_science_prep3",
+    "title": "القوة المرجعة للزنبرك",
+    "description": "قانون F = −k x بالعربي وبالإنجليزي: الإشارة الأول وبعدين الحجم — مع مسائل محلولة وامتحان من ١٠ أسئلة.",
+    "order": 3,
+    "video": {
+      "type": "file",
+      "url": "/uploads/videos/lesson-placeholder.mp4",
+      "src": "/uploads/videos/lesson-placeholder.mp4",
+      "placeholder": true
+    },
+    "sheet": {
+      "path": "/uploads/sheets/sample-sheet.pdf",
+      "name": "شيت نموذجي — نسخة تجريبية.pdf",
+      "size": 87628
+    },
+    "sheetFile": null
+  }
+]

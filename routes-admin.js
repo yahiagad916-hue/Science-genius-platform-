@@ -1,0 +1,705 @@
+'use strict';
+// Teacher side: auth, dashboard, lessons, courses, homework inbox, settings.
+const fs = require('fs');
+const path = require('path');
+const store = require('./store');
+const lib = require('./lib');
+const views = require('./views');
+const adminViews = require('./views-admin');
+const studentsViews = require('./views-admin-students');
+const studentAuth = require('./student-auth');
+
+const ROOT = __dirname;
+const UPLOAD_DIR = path.join(ROOT, 'uploads');
+const COOKIE = 'sg_admin';
+
+const attempts = new Map(); // ip -> { count, until }
+
+function adminCode(site) {
+  return process.env.ADMIN_CODE || (site && site.adminCode) || 'genius2026';
+}
+
+function isAuthed(req, site) {
+  const cookies = lib.parseCookies(req);
+  const token = cookies[COOKIE];
+  if (!token) return false;
+  return token === lib.hmac(store.adminSecret(), adminCode(site));
+}
+
+function authCookie(site) {
+  const value = lib.hmac(store.adminSecret(), adminCode(site));
+  return (
+    COOKIE +
+    '=' +
+    value +
+    '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' +
+    60 * 60 * 24 * 7
+  );
+}
+
+function tabOf(url) {
+  const t = url.searchParams.get('tab');
+  return ['lessons', 'courses', 'students', 'homework', 'settings'].includes(t) ? t : 'lessons';
+}
+
+function dashboard(req, res, site, notice, error) {
+  const url = new URL(req.url, 'http://x');
+  const courses = store.listCourses();
+  const lessons = store.listLessons().map((l) => {
+    const exam = store.examOfLesson(l.id);
+    return Object.assign({}, l, { hasExam: !!exam, examCount: exam ? exam.questions.length : 0 });
+  });
+  const homework = store.listHomework();
+  const stats = {
+    courses: courses.length,
+    lessons: lessons.length,
+    homework: homework.length,
+    attempts: store.listAttempts().length,
+  };
+  lib.html(
+    res,
+    views.layout({ admin: true,
+      site,
+      title: 'لوحة المدرس',
+      body: adminViews.adminPage({
+        site,
+        tab: tabOf(url),
+        courses,
+        lessons,
+        homework,
+        attempts: store.listAttempts(),
+        students: store.listStudents(),
+        stats,
+        notice: notice || url.searchParams.get('notice') || '',
+      }),
+    })
+  );
+}
+
+function loginPage(req, res, site, error) {
+  lib.html(
+    res,
+    views.layout({ admin: true,
+      site,
+      title: 'لوحة المدرس',
+      body: adminViews.loginPage({ site, error }),
+    })
+  );
+}
+
+function parseExamJson(raw) {
+  let list;
+  try {
+    list = JSON.parse(raw || '[]');
+  } catch (e) {
+    return { questions: [], error: 'صيغة أسئلة الامتحان مش مفهومة، جرب تاني.' };
+  }
+  if (!Array.isArray(list)) return { questions: [], error: 'صيغة أسئلة الامتحان مش مفهومة.' };
+  const questions = [];
+  for (const item of list) {
+    const q = String((item && item.q) || '').trim();
+    const options = ((item && item.options) || []).map((o) => String(o || '').trim());
+    const filled = options.filter(Boolean);
+    const correct = Number(item && item.correct);
+    if (!q) continue;
+    if (filled.length < 2) continue;
+    if (!Number.isInteger(correct) || correct < 0 || correct >= options.length) continue;
+    if (!options[correct]) continue;
+    questions.push({
+      q,
+      options,
+      correct,
+      explain: String((item && item.explain) || '').trim(),
+    });
+  }
+  return { questions, error: '' };
+}
+
+function saveSheetFile(lessonId, file) {
+  if (!file || !file.filename || !file.data || !file.data.length) return null;
+  const isPdf = /pdf/i.test(file.contentType) || /\.pdf$/i.test(file.filename);
+  if (!isPdf) return { error: 'الشيت لازم يكون PDF.' };
+  if (file.data.length > 30 * 1024 * 1024) return { error: 'ملف الشيت كبير — أقصى حجم 30 ميجا.' };
+  const dir = path.join(UPLOAD_DIR, 'sheets');
+  fs.mkdirSync(dir, { recursive: true });
+  const stored = lessonId + '-' + lib.safeName(file.filename);
+  fs.writeFileSync(path.join(dir, stored), file.data);
+  return {
+    sheet: {
+      path: '/uploads/sheets/' + encodeURIComponent(stored),
+      name: file.filename,
+      size: file.data.length,
+      storedAt: store.nowISO(),
+    },
+  };
+}
+
+async function readMultipart(req, limit) {
+  const raw = await lib.readBody(req, limit || 32 * 1024 * 1024);
+  const ctype = req.headers['content-type'] || '';
+  const m = ctype.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+  if (!m) return { fields: lib.parseForm(raw), files: {} };
+  return lib.parseMultipart(raw, (m[1] || m[2]).trim());
+}
+
+async function handle(req, res, ctx) {
+  const { url, pathname, method } = ctx;
+  const site = store.getSite();
+
+  // ---- login ----
+  if (pathname === '/admin/login' && method === 'POST') {
+    const ip = (req.socket.remoteAddress || '') + '';
+    const rec = attempts.get(ip) || { count: 0, until: 0 };
+    if (rec.count >= 10 && Date.now() < rec.until) {
+      return loginPage(req, res, site, 'محاولات كتير — استنى 10 دقايق وجرب تاني.');
+    }
+    const raw = await lib.readBody(req, 64 * 1024);
+    const fields = lib.parseForm(raw);
+    if (String(fields.code || '').trim() === adminCode(site)) {
+      attempts.delete(ip);
+      return lib.redirect(res, '/admin', { 'Set-Cookie': authCookie(site) });
+    }
+    attempts.set(ip, { count: rec.count + 1, until: Date.now() + 10 * 60 * 1000 });
+    return loginPage(req, res, site, 'الكود غلط.');
+  }
+
+  if (pathname === '/admin/logout' && method === 'POST') {
+    return lib.redirect(res, '/admin', {
+      'Set-Cookie': COOKIE + '=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0',
+    });
+  }
+
+  const authed = isAuthed(req, site);
+  if (!authed) {
+    if (method === 'GET' && pathname === '/admin') return loginPage(req, res, site, '');
+    return loginPage(req, res, site, 'ادخل الكود الأول.');
+  }
+
+  // ---- dashboard ----
+  if (method === 'GET' && pathname === '/admin') return dashboard(req, res, site);
+
+  // ---- lesson forms ----
+  if (method === 'GET' && pathname === '/admin/lesson/new') {
+    return lib.html(
+      res,
+      views.layout({ admin: true,
+        site,
+        title: 'إضافة درس',
+        body: adminViews.lessonForm({ site, courses: store.listCourses(), lesson: null, exam: null }),
+      })
+    );
+  }
+
+  let m = pathname.match(/^\/admin\/lesson\/([^/]+)\/edit$/);
+  if (method === 'GET' && m) {
+    const lesson = store.getLesson(decodeURIComponent(m[1]));
+    if (!lesson) return lib.redirect(res, '/admin?tab=lessons');
+    return lib.html(
+      res,
+      views.layout({ admin: true,
+        site,
+        title: 'تعديل درس',
+        body: adminViews.lessonForm({
+          site,
+          courses: store.listCourses(),
+          lesson,
+          exam: store.examOfLesson(lesson.id),
+        }),
+      })
+    );
+  }
+
+  if (method === 'POST' && pathname === '/admin/lesson') {
+    const { fields, files } = await readMultipart(req);
+    const title = String(fields.title || '').trim();
+    if (!title) return lib.redirect(res, '/admin/lesson/new?err=title');
+    const lessonId = store.id('ls');
+    const examParsed = parseExamJson(fields.examJson);
+    const sheetRes = saveSheetFile(lessonId, files.sheet);
+    if (sheetRes && sheetRes.error) return lib.redirect(res, '/admin/lesson/new?err=sheet');
+    const lesson = {
+      id: lessonId,
+      courseId: fields.courseId || (store.listCourses()[0] || {}).id,
+      title,
+      description: String(fields.description || '').trim(),
+      order: Number(fields.order) || store.lessonsOfCourse(fields.courseId).length + 1,
+      video: lib.parseVideo(fields.videoUrl),
+      sheet: sheetRes ? sheetRes.sheet : null,
+      createdAt: store.nowISO(),
+    };
+    store.saveLesson(lesson);
+    if (examParsed.questions.length) {
+      store.saveExam({
+        id: store.id('ex'),
+        lessonId,
+        title: 'امتحان ' + title,
+        questions: examParsed.questions,
+        passScore: 50,
+        createdAt: store.nowISO(),
+      });
+    }
+    return lib.redirect(res, '/admin?tab=lessons&notice=' + encodeURIComponent('تم إضافة الدرس ✓'));
+  }
+
+  m = pathname.match(/^\/admin\/lesson\/([^/]+)$/);
+  if (method === 'POST' && m) {
+    const lessonId = decodeURIComponent(m[1]);
+    const existing = store.getLesson(lessonId);
+    if (!existing) return lib.redirect(res, '/admin?tab=lessons');
+    const { fields, files } = await readMultipart(req);
+    const sheetRes = saveSheetFile(lessonId, files.sheet);
+    if (sheetRes && sheetRes.error) {
+      return lib.redirect(res, '/admin/lesson/' + lessonId + '/edit?err=sheet');
+    }
+    const updated = Object.assign({}, existing, {
+      courseId: fields.courseId || existing.courseId,
+      title: String(fields.title || existing.title).trim(),
+      description: String(fields.description || '').trim(),
+      order: Number(fields.order) || existing.order,
+      video: lib.parseVideo(fields.videoUrl),
+      sheet: sheetRes ? sheetRes.sheet : existing.sheet,
+      updatedAt: store.nowISO(),
+    });
+    store.saveLesson(updated);
+    const examParsed = parseExamJson(fields.examJson);
+    if (examParsed.questions.length) {
+      const prev = store.examOfLesson(lessonId);
+      store.saveExam({
+        id: prev ? prev.id : store.id('ex'),
+        lessonId,
+        title: 'امتحان ' + updated.title,
+        questions: examParsed.questions,
+        passScore: 50,
+        createdAt: prev ? prev.createdAt : store.nowISO(),
+        updatedAt: store.nowISO(),
+      });
+    } else {
+      store.deleteExamOfLesson(lessonId);
+    }
+    return lib.redirect(res, '/admin?tab=lessons&notice=' + encodeURIComponent('تم حفظ الدرس ✓'));
+  }
+
+  m = pathname.match(/^\/admin\/lesson\/([^/]+)\/delete$/);
+  if (method === 'POST' && m) {
+    const lessonId = decodeURIComponent(m[1]);
+    const lesson = store.getLesson(lessonId);
+    if (lesson && lesson.sheet && lesson.sheet.path) {
+      const p = path.join(UPLOAD_DIR, 'sheets', decodeURIComponent(path.basename(lesson.sheet.path)));
+      try { fs.unlinkSync(p); } catch (e) {}
+    }
+    try { fs.rmSync(path.join(UPLOAD_DIR, 'homework', lessonId), { recursive: true, force: true }); } catch (e) {}
+    store.deleteLesson(lessonId);
+    return lib.redirect(res, '/admin?tab=lessons&notice=' + encodeURIComponent('تم حذف الدرس'));
+  }
+
+  // ---- courses ----
+  if (method === 'GET' && pathname === '/admin/course/new') {
+    return lib.html(
+      res,
+      views.layout({ admin: true,
+        site,
+        title: 'إضافة كورس',
+        body: adminViews.courseForm({ site, course: null }),
+      })
+    );
+  }
+
+  m = pathname.match(/^\/admin\/course\/([^/]+)\/edit$/);
+  if (method === 'GET' && m) {
+    const course = store.getCourse(decodeURIComponent(m[1]));
+    if (!course) return lib.redirect(res, '/admin?tab=courses');
+    return lib.html(
+      res,
+      views.layout({ admin: true,
+        site,
+        title: 'تعديل كورس',
+        body: adminViews.courseForm({ site, course }),
+      })
+    );
+  }
+
+  if (method === 'POST' && pathname === '/admin/course') {
+    const fields = lib.parseForm(await lib.readBody(req, 256 * 1024));
+    if (!String(fields.title || '').trim()) return lib.redirect(res, '/admin/course/new');
+    store.saveCourse({
+      id: store.id('co'),
+      title: String(fields.title).trim(),
+      yearId: fields.yearId || (site.years[0] || {}).id,
+      subject: String(fields.subject || '').trim(),
+      description: String(fields.description || '').trim(),
+      order: Number(fields.order) || store.listCourses().length + 1,
+      createdAt: store.nowISO(),
+    });
+    return lib.redirect(res, '/admin?tab=courses&notice=' + encodeURIComponent('تم إضافة الكورس ✓'));
+  }
+
+  m = pathname.match(/^\/admin\/course\/([^/]+)$/);
+  if (method === 'POST' && m) {
+    const courseId = decodeURIComponent(m[1]);
+    const existing = store.getCourse(courseId);
+    if (!existing) return lib.redirect(res, '/admin?tab=courses');
+    const fields = lib.parseForm(await lib.readBody(req, 256 * 1024));
+    store.saveCourse(
+      Object.assign({}, existing, {
+        title: String(fields.title || existing.title).trim(),
+        yearId: fields.yearId || existing.yearId,
+        subject: String(fields.subject || '').trim(),
+        description: String(fields.description || '').trim(),
+        order: Number(fields.order) || existing.order,
+        updatedAt: store.nowISO(),
+      })
+    );
+    return lib.redirect(res, '/admin?tab=courses&notice=' + encodeURIComponent('تم حفظ الكورس ✓'));
+  }
+
+  m = pathname.match(/^\/admin\/course\/([^/]+)\/delete$/);
+  if (method === 'POST' && m) {
+    store.deleteCourse(decodeURIComponent(m[1]));
+    return lib.redirect(res, '/admin?tab=courses&notice=' + encodeURIComponent('تم حذف الكورس'));
+  }
+
+  // ---- students ----
+  if (method === 'GET' && pathname === '/admin/student/new') {
+    return lib.html(
+      res,
+      views.layout({ admin: true,
+        site,
+        title: 'إضافة طالب',
+        body: studentsViews.studentForm({ site, student: null, courses: store.listCourses() }),
+      })
+    );
+  }
+
+  let sm = pathname.match(/^\/admin\/student\/([^/]+)$/);
+  if (method === 'GET' && sm) {
+    const student = store.getStudent(decodeURIComponent(sm[1]));
+    if (!student) return lib.redirect(res, '/admin?tab=students');
+    return lib.html(
+      res,
+      views.layout({ admin: true,
+        site,
+        title: 'تعديل طالب',
+        body: studentsViews.studentForm({
+          site,
+          student,
+          courses: store.listCourses(),
+          notice: url.searchParams.get('notice') || '',
+        }),
+      })
+    );
+  }
+
+  const courseList = (fields) => {
+    const v = fields.courseIds;
+    if (!v) return [];
+    return (Array.isArray(v) ? v : [v]).filter(Boolean);
+  };
+
+  if (method === 'POST' && pathname === '/admin/student') {
+    const fields = lib.parseForm(await lib.readBody(req, 256 * 1024));
+    const name = String(fields.name || '').trim();
+    const phone = studentAuth.normPhone(fields.phone);
+    if (!name || phone.length < 8) {
+      return lib.html(
+        res,
+        views.layout({ admin: true,
+          site,
+          title: 'إضافة طالب',
+          body: studentsViews.studentForm({
+            site,
+            student: null,
+            courses: store.listCourses(),
+            error: 'اكتب اسم الطالب ورقم موبايل صح.',
+          }),
+        }),
+        400
+      );
+    }
+    const existing = store.findStudentByPhone(phone);
+    if (existing.length) {
+      return lib.html(
+        res,
+        views.layout({ admin: true,
+          site,
+          title: 'إضافة طالب',
+          body: studentsViews.studentForm({
+            site,
+            student: null,
+            courses: store.listCourses(),
+            error: 'في طالب مسجل بالرقم ده بالفعل (' + existing[0].name + '). افتحه وعدّل كورساته.',
+          }),
+        }),
+        409
+      );
+    }
+    const student = store.saveStudent({
+      id: store.id('st'),
+      name,
+      phone,
+      code: studentAuth.uniqueCode(),
+      courseIds: courseList(fields),
+      active: true,
+      passwordHash: null,
+      forcePassword: false,
+      sessionEpoch: 0,
+      createdAt: store.nowISO(),
+      lastSignInAt: null,
+    });
+    return lib.redirect(
+      res,
+      '/admin/student/' + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب ✓ ابعتله الكود')
+    );
+  }
+
+  if (method === 'POST' && sm) {
+    const id = decodeURIComponent(sm[1]);
+    const existing = store.getStudent(id);
+    if (!existing) return lib.redirect(res, '/admin?tab=students');
+    const fields = lib.parseForm(await lib.readBody(req, 256 * 1024));
+    const phone = studentAuth.normPhone(fields.phone) || existing.phone;
+    const clash = store.findStudentByPhone(phone).filter((s) => s.id !== id);
+    if (clash.length) {
+      return lib.html(
+        res,
+        views.layout({ admin: true,
+          site,
+          title: 'تعديل طالب',
+          body: studentsViews.studentForm({
+            site,
+            student: existing,
+            courses: store.listCourses(),
+            error: 'الرقم ده مسجل لطالب تاني (' + clash[0].name + ').',
+          }),
+        }),
+        409
+      );
+    }
+    store.saveStudent(
+      Object.assign({}, existing, {
+        name: String(fields.name || existing.name).trim(),
+        phone,
+        courseIds: courseList(fields),
+      })
+    );
+    return lib.redirect(res, '/admin/student/' + id + '?notice=' + encodeURIComponent('تم حفظ بيانات الطالب ✓'));
+  }
+
+  sm = pathname.match(/^\/admin\/student\/([^/]+)\/reset$/);
+  if (method === 'POST' && sm) {
+    const student = store.getStudent(decodeURIComponent(sm[1]));
+    if (student) {
+      store.saveStudent(Object.assign({}, student, { code: studentAuth.uniqueCode() }));
+      return lib.redirect(
+        res,
+        '/admin/student/' + student.id + '?notice=' + encodeURIComponent('تم توليد كود جديد — الكود القديم بقى مش شغّال')
+      );
+    }
+    return lib.redirect(res, '/admin?tab=students');
+  }
+
+  sm = pathname.match(/^\/admin\/student\/([^/]+)\/reset-password$/);
+  if (method === 'POST' && sm) {
+    const student = store.getStudent(decodeURIComponent(sm[1]));
+    if (student) {
+      const saved = studentAuth.resetPassword(student);
+      return lib.redirect(
+        res,
+        '/admin/student/' + saved.id + '?notice=' + encodeURIComponent('اتعمل باسورد جديد ✓ الكود الجديد فوق — ابعته للطالب. الباسورد القديم بقى مش شغّال.')
+      );
+    }
+    return lib.redirect(res, '/admin?tab=students');
+  }
+
+  sm = pathname.match(/^\/admin\/student\/([^/]+)\/force-password$/);
+  if (method === 'POST' && sm) {
+    const student = store.getStudent(decodeURIComponent(sm[1]));
+    if (student) {
+      const saved = studentAuth.forceNewPassword(student);
+      return lib.redirect(
+        res,
+        '/admin/student/' + saved.id + '?notice=' + encodeURIComponent('هيتطلب منه يعمل باسورد جديد أول ما يدخل — أي جلسة مفتوحة ليه اتقفلت.')
+      );
+    }
+    return lib.redirect(res, '/admin?tab=students');
+  }
+
+  sm = pathname.match(/^\/admin\/student\/([^/]+)\/block$/);
+  if (method === 'POST' && sm) {
+    const student = store.getStudent(decodeURIComponent(sm[1]));
+    if (student) {
+      store.saveStudent(Object.assign({}, student, { active: !student.active }));
+      return lib.redirect(
+        res,
+        '/admin?tab=students&notice=' + encodeURIComponent(student.active ? 'تم إيقاف الطالب' : 'تم تفعيل الطالب')
+      );
+    }
+    return lib.redirect(res, '/admin?tab=students');
+  }
+
+  sm = pathname.match(/^\/admin\/student\/([^/]+)\/delete$/);
+  if (method === 'POST' && sm) {
+    store.deleteStudent(decodeURIComponent(sm[1]));
+    return lib.redirect(res, '/admin?tab=students&notice=' + encodeURIComponent('تم حذف الطالب'));
+  }
+
+  // one click: create a student from a homework submission or an exam attempt
+  let fm = pathname.match(/^\/admin\/student\/from-homework\/([^/]+)$/);
+  if (method === 'POST' && fm) {
+    const hw = store.getHomework(decodeURIComponent(fm[1]));
+    if (!hw) return lib.redirect(res, '/admin?tab=homework');
+    const phone = studentAuth.normPhone(hw.phone);
+    const existing = store.findStudentByPhone(phone);
+    if (existing.length) {
+      return lib.redirect(res, '/admin/student/' + existing[0].id + '?notice=' + encodeURIComponent('الطالب ده موجود بالفعل'));
+    }
+    const student = store.saveStudent({
+      id: store.id('st'),
+      name: hw.studentName,
+      phone,
+      code: studentAuth.uniqueCode(),
+      courseIds: hw.courseId ? [hw.courseId] : [],
+      active: true,
+      passwordHash: null,
+      forcePassword: false,
+      sessionEpoch: 0,
+      createdAt: store.nowISO(),
+      lastSignInAt: null,
+      fromHomework: hw.id,
+    });
+    return lib.redirect(
+      res,
+      '/admin/student/' + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب من الواجب ✓')
+    );
+  }
+
+  fm = pathname.match(/^\/admin\/student\/from-attempt\/([^/]+)$/);
+  if (method === 'POST' && fm) {
+    const attempt = store.getAttempt(decodeURIComponent(fm[1]));
+    if (!attempt) return lib.redirect(res, '/admin?tab=students');
+    const phone = studentAuth.normPhone(attempt.phone);
+    const existing = store.findStudentByPhone(phone);
+    if (existing.length) {
+      return lib.redirect(res, '/admin/student/' + existing[0].id + '?notice=' + encodeURIComponent('الطالب ده موجود بالفعل'));
+    }
+    const lesson = store.getLesson(attempt.lessonId);
+    const student = store.saveStudent({
+      id: store.id('st'),
+      name: attempt.studentName,
+      phone,
+      code: studentAuth.uniqueCode(),
+      courseIds: lesson ? [lesson.courseId] : [],
+      active: true,
+      passwordHash: null,
+      forcePassword: false,
+      sessionEpoch: 0,
+      createdAt: store.nowISO(),
+      lastSignInAt: null,
+      fromAttempt: attempt.id,
+    });
+    return lib.redirect(
+      res,
+      '/admin/student/' + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب من الامتحان ✓')
+    );
+  }
+
+  // ---- homework inbox ----
+  m = pathname.match(/^\/admin\/homework\/([^/]+)\/file$/);
+  if (method === 'GET' && m) {
+    const hw = store.getHomework(decodeURIComponent(m[1]));
+    if (!hw) return lib.notFound(res, 'مش موجود');
+    const p = path.normalize(path.join(UPLOAD_DIR, hw.storedPath));
+    if (!p.startsWith(UPLOAD_DIR)) return lib.notFound(res, 'مش موجود');
+    return lib.serveFile(res, p, { inline: hw.originalName, cache: 'private, max-age=0' });
+  }
+
+  m = pathname.match(/^\/admin\/homework\/([^/]+)\/status$/);
+  if (method === 'POST' && m) {
+    const fields = lib.parseForm(await lib.readBody(req, 8 * 1024));
+    store.updateHomework(decodeURIComponent(m[1]), {
+      status: fields.status === 'reviewed' ? 'reviewed' : 'new',
+    });
+    return lib.redirect(res, '/admin?tab=homework');
+  }
+
+  m = pathname.match(/^\/admin\/homework\/([^/]+)\/delete$/);
+  if (method === 'POST' && m) {
+    const hw = store.deleteHomework(decodeURIComponent(m[1]));
+    if (hw) {
+      try { fs.unlinkSync(path.join(UPLOAD_DIR, hw.storedPath)); } catch (e) {}
+    }
+    return lib.redirect(res, '/admin?tab=homework&notice=' + encodeURIComponent('تم حذف التسليم'));
+  }
+
+  if (method === 'GET' && pathname === '/admin/homework.csv') {
+    const rows = [
+      ['الاسم', 'الموبايل', 'الدرس', 'الوقت', 'الملف', 'الحالة', 'لينك الملف'],
+    ];
+    for (const h of store.listHomework()) {
+      const lesson = store.getLesson(h.lessonId);
+      rows.push([
+        h.studentName,
+        h.phone,
+        lesson ? lesson.title : '',
+        h.submittedAt,
+        h.originalName,
+        h.status === 'reviewed' ? 'اتصحح' : 'جديد',
+        '/admin/homework/' + h.id + '/file',
+      ]);
+    }
+    const csv = rows
+      .map((r) => r.map((c) => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(','))
+      .join('\r\n');
+    return lib.send(res, 200, '\uFEFF' + csv, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="homework.csv"',
+    });
+  }
+
+  // ---- settings ----
+  if (method === 'POST' && pathname === '/admin/settings') {
+    const fields = lib.parseForm(await lib.readBody(req, 256 * 1024));
+    const next = JSON.parse(JSON.stringify(site));
+    next.brand = Object.assign({}, next.brand, {
+      name: String(fields.brandName || next.brand.name).trim(),
+      latin: String(fields.brandLatin || '').trim(),
+      headline: String(fields.brandHeadline || '').trim(),
+      tagline: String(fields.brandTagline || '').trim(),
+    });
+    next.teacher = Object.assign({}, next.teacher, {
+      name: String(fields.teacherName || '').trim(),
+      bio: String(fields.teacherBio || '').trim(),
+    });
+    next.contact = Object.assign({}, next.contact, {
+      phone: String(fields.contactPhone || '').trim(),
+      email: String(fields.contactEmail || '').trim(),
+      city: String(fields.contactCity || '').trim(),
+    });
+    // years: parallel arrays, ids preserved for existing rows
+    const ids = [].concat(fields.yearId || []);
+    const names = [].concat(fields.yearName || []);
+    const deletes = [].concat(fields.yearDelete || []);
+    const years = [];
+    names.forEach((name, i) => {
+      const n = String(name || '').trim();
+      if (!n) return;
+      const id = ids[i] || 'y' + (i + 1) + '_' + Math.random().toString(36).slice(2, 6);
+      if (ids[i] && deletes.includes(ids[i])) return;
+      years.push({ id, name: n });
+    });
+    next.years = years.length ? years : next.years;
+    if (String(fields.adminCode || '').trim().length >= 4) {
+      next.adminCode = String(fields.adminCode).trim();
+    }
+    store.saveSite(next);
+    const cookie = String(fields.adminCode || '').trim().length >= 4 ? authCookie(next) : undefined;
+    return lib.redirect(
+      res,
+      '/admin?tab=settings&notice=' + encodeURIComponent('تم حفظ الإعدادات ✓'),
+      cookie ? { 'Set-Cookie': cookie } : undefined
+    );
+  }
+
+  return lib.redirect(res, '/admin');
+}
+
+module.exports = { handle, adminCode, isAuthed };

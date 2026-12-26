@@ -1,0 +1,16 @@
+{
+  "name": "science-genius-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "منصة ساينس جينيس التعليمية — دروس بالفيديو، شيتات PDF، تسليم واجبات، وامتحانات بتتصحح لوحدها",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node seed/seed.js",
+    "sheets": "node seed/build-pdfs.js",
+    "test": "node test/e2e-students.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

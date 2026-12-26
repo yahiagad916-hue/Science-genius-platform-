@@ -499,7 +499,7 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' || method === 'HEAD') {
       if (pathname === '/health') return lib.json(res, { ok: true, uptime: process.uptime() });
       if (pathname === '/favicon.ico')
-        return lib.serveFile(res, path.join(PUBLIC_DIR, 'assets', 'logo.svg'));
+        return lib.serveFile(res, path.join(PUBLIC_DIR, 'assets', 'logo-64.png'));
       if (pathname.startsWith('/assets/')) {
         const done = handleStatic(res, pathname);
         if (done !== false) return;

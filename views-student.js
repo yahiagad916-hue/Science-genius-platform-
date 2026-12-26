@@ -15,7 +15,7 @@ const ERRORS = {
 function loginPage({ site, error, phone, next, student }) {
   return `<section class="wrap section narrow login-wrap">
     <div class="card login-card">
-      <img class="login-mark" src="/assets/logo.svg" alt="" width="56" height="56">
+      <img class="login-mark" src="/assets/logo.png" alt="" width="72" height="72">
       <h1 class="page-title">دخول الطالب</h1>
       <p class="page-sub">اكتب رقم موبايلك، وبعده الباسورد بتاعك — أو الكود اللي المدرس بعتهولك أول مرة.</p>
       ${error ? `<div class="banner banner-err">${esc(ERRORS[error] || ERRORS.credentials)}</div>` : ''}
@@ -40,7 +40,7 @@ function loginPage({ site, error, phone, next, student }) {
 function setPasswordPage({ site, student, error, first, next }) {
   return `<section class="wrap section narrow login-wrap">
     <div class="card login-card">
-      <img class="login-mark" src="/assets/logo.svg" alt="" width="56" height="56">
+      <img class="login-mark" src="/assets/logo.png" alt="" width="72" height="72">
       <h1 class="page-title">${first ? 'اختار باسورد لحسابك' : 'غيّر الباسورد'}</h1>
       <p class="page-sub">${
         first

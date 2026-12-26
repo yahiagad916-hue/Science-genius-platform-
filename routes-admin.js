@@ -1,4 +1,5 @@
 'use strict';
+const A = require('./lib').adminBase(); // teacher panel base path (ADMIN_PATH)
 // Teacher side: auth, dashboard, lessons, courses, homework inbox, settings.
 const fs = require('fs');
 const path = require('path');
@@ -8,6 +9,7 @@ const views = require('./views');
 const adminViews = require('./views-admin');
 const studentsViews = require('./views-admin-students');
 const studentAuth = require('./student-auth');
+const payments = require('./payments');
 
 const ROOT = __dirname;
 const UPLOAD_DIR = path.join(ROOT, 'uploads');
@@ -39,7 +41,7 @@ function authCookie(site) {
 
 function tabOf(url) {
   const t = url.searchParams.get('tab');
-  return ['lessons', 'courses', 'students', 'homework', 'settings'].includes(t) ? t : 'lessons';
+  return ['lessons', 'courses', 'students', 'homework', 'orders', 'settings'].includes(t) ? t : 'lessons';
 }
 
 function dashboard(req, res, site, notice, error) {
@@ -55,6 +57,7 @@ function dashboard(req, res, site, notice, error) {
     lessons: lessons.length,
     homework: homework.length,
     attempts: store.listAttempts().length,
+    pendingOrders: store.listOrders().filter((o) => o.status === 'pending').length,
   };
   lib.html(
     res,
@@ -69,6 +72,7 @@ function dashboard(req, res, site, notice, error) {
         homework,
         attempts: store.listAttempts(),
         students: store.listStudents(),
+        orders: store.listOrders(),
         stats,
         notice: notice || url.searchParams.get('notice') || '',
       }),
@@ -157,14 +161,14 @@ async function handle(req, res, ctx) {
     const fields = lib.parseForm(raw);
     if (String(fields.code || '').trim() === adminCode(site)) {
       attempts.delete(ip);
-      return lib.redirect(res, '/admin', { 'Set-Cookie': authCookie(site) });
+      return lib.redirect(res, `${A}`, { 'Set-Cookie': authCookie(site) });
     }
     attempts.set(ip, { count: rec.count + 1, until: Date.now() + 10 * 60 * 1000 });
     return loginPage(req, res, site, 'الكود غلط.');
   }
 
   if (pathname === '/admin/logout' && method === 'POST') {
-    return lib.redirect(res, '/admin', {
+    return lib.redirect(res, `${A}`, {
       'Set-Cookie': COOKIE + '=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0',
     });
   }
@@ -193,7 +197,7 @@ async function handle(req, res, ctx) {
   let m = pathname.match(/^\/admin\/lesson\/([^/]+)\/edit$/);
   if (method === 'GET' && m) {
     const lesson = store.getLesson(decodeURIComponent(m[1]));
-    if (!lesson) return lib.redirect(res, '/admin?tab=lessons');
+    if (!lesson) return lib.redirect(res, `${A}?tab=lessons`);
     return lib.html(
       res,
       views.layout({ admin: true,
@@ -212,11 +216,11 @@ async function handle(req, res, ctx) {
   if (method === 'POST' && pathname === '/admin/lesson') {
     const { fields, files } = await readMultipart(req);
     const title = String(fields.title || '').trim();
-    if (!title) return lib.redirect(res, '/admin/lesson/new?err=title');
+    if (!title) return lib.redirect(res, `${A}/lesson/new?err=title`);
     const lessonId = store.id('ls');
     const examParsed = parseExamJson(fields.examJson);
     const sheetRes = saveSheetFile(lessonId, files.sheet);
-    if (sheetRes && sheetRes.error) return lib.redirect(res, '/admin/lesson/new?err=sheet');
+    if (sheetRes && sheetRes.error) return lib.redirect(res, `${A}/lesson/new?err=sheet`);
     const lesson = {
       id: lessonId,
       courseId: fields.courseId || (store.listCourses()[0] || {}).id,
@@ -238,18 +242,18 @@ async function handle(req, res, ctx) {
         createdAt: store.nowISO(),
       });
     }
-    return lib.redirect(res, '/admin?tab=lessons&notice=' + encodeURIComponent('تم إضافة الدرس ✓'));
+    return lib.redirect(res, `${A}?tab=lessons&notice=` + encodeURIComponent('تم إضافة الدرس ✓'));
   }
 
   m = pathname.match(/^\/admin\/lesson\/([^/]+)$/);
   if (method === 'POST' && m) {
     const lessonId = decodeURIComponent(m[1]);
     const existing = store.getLesson(lessonId);
-    if (!existing) return lib.redirect(res, '/admin?tab=lessons');
+    if (!existing) return lib.redirect(res, `${A}?tab=lessons`);
     const { fields, files } = await readMultipart(req);
     const sheetRes = saveSheetFile(lessonId, files.sheet);
     if (sheetRes && sheetRes.error) {
-      return lib.redirect(res, '/admin/lesson/' + lessonId + '/edit?err=sheet');
+      return lib.redirect(res, `${A}/lesson/` + lessonId + '/edit?err=sheet');
     }
     const updated = Object.assign({}, existing, {
       courseId: fields.courseId || existing.courseId,
@@ -276,7 +280,7 @@ async function handle(req, res, ctx) {
     } else {
       store.deleteExamOfLesson(lessonId);
     }
-    return lib.redirect(res, '/admin?tab=lessons&notice=' + encodeURIComponent('تم حفظ الدرس ✓'));
+    return lib.redirect(res, `${A}?tab=lessons&notice=` + encodeURIComponent('تم حفظ الدرس ✓'));
   }
 
   m = pathname.match(/^\/admin\/lesson\/([^/]+)\/delete$/);
@@ -289,7 +293,7 @@ async function handle(req, res, ctx) {
     }
     try { fs.rmSync(path.join(UPLOAD_DIR, 'homework', lessonId), { recursive: true, force: true }); } catch (e) {}
     store.deleteLesson(lessonId);
-    return lib.redirect(res, '/admin?tab=lessons&notice=' + encodeURIComponent('تم حذف الدرس'));
+    return lib.redirect(res, `${A}?tab=lessons&notice=` + encodeURIComponent('تم حذف الدرس'));
   }
 
   // ---- courses ----
@@ -307,7 +311,7 @@ async function handle(req, res, ctx) {
   m = pathname.match(/^\/admin\/course\/([^/]+)\/edit$/);
   if (method === 'GET' && m) {
     const course = store.getCourse(decodeURIComponent(m[1]));
-    if (!course) return lib.redirect(res, '/admin?tab=courses');
+    if (!course) return lib.redirect(res, `${A}?tab=courses`);
     return lib.html(
       res,
       views.layout({ admin: true,
@@ -320,24 +324,25 @@ async function handle(req, res, ctx) {
 
   if (method === 'POST' && pathname === '/admin/course') {
     const fields = lib.parseForm(await lib.readBody(req, 256 * 1024));
-    if (!String(fields.title || '').trim()) return lib.redirect(res, '/admin/course/new');
+    if (!String(fields.title || '').trim()) return lib.redirect(res, `${A}/course/new`);
     store.saveCourse({
       id: store.id('co'),
       title: String(fields.title).trim(),
       yearId: fields.yearId || (site.years[0] || {}).id,
       subject: String(fields.subject || '').trim(),
       description: String(fields.description || '').trim(),
+      price: Math.max(0, Number(fields.price) || 0),
       order: Number(fields.order) || store.listCourses().length + 1,
       createdAt: store.nowISO(),
     });
-    return lib.redirect(res, '/admin?tab=courses&notice=' + encodeURIComponent('تم إضافة الكورس ✓'));
+    return lib.redirect(res, `${A}?tab=courses&notice=` + encodeURIComponent('تم إضافة الكورس ✓'));
   }
 
   m = pathname.match(/^\/admin\/course\/([^/]+)$/);
   if (method === 'POST' && m) {
     const courseId = decodeURIComponent(m[1]);
     const existing = store.getCourse(courseId);
-    if (!existing) return lib.redirect(res, '/admin?tab=courses');
+    if (!existing) return lib.redirect(res, `${A}?tab=courses`);
     const fields = lib.parseForm(await lib.readBody(req, 256 * 1024));
     store.saveCourse(
       Object.assign({}, existing, {
@@ -345,17 +350,18 @@ async function handle(req, res, ctx) {
         yearId: fields.yearId || existing.yearId,
         subject: String(fields.subject || '').trim(),
         description: String(fields.description || '').trim(),
+        price: Math.max(0, Number(fields.price) || 0),
         order: Number(fields.order) || existing.order,
         updatedAt: store.nowISO(),
       })
     );
-    return lib.redirect(res, '/admin?tab=courses&notice=' + encodeURIComponent('تم حفظ الكورس ✓'));
+    return lib.redirect(res, `${A}?tab=courses&notice=` + encodeURIComponent('تم حفظ الكورس ✓'));
   }
 
   m = pathname.match(/^\/admin\/course\/([^/]+)\/delete$/);
   if (method === 'POST' && m) {
     store.deleteCourse(decodeURIComponent(m[1]));
-    return lib.redirect(res, '/admin?tab=courses&notice=' + encodeURIComponent('تم حذف الكورس'));
+    return lib.redirect(res, `${A}?tab=courses&notice=` + encodeURIComponent('تم حذف الكورس'));
   }
 
   // ---- students ----
@@ -373,7 +379,7 @@ async function handle(req, res, ctx) {
   let sm = pathname.match(/^\/admin\/student\/([^/]+)$/);
   if (method === 'GET' && sm) {
     const student = store.getStudent(decodeURIComponent(sm[1]));
-    if (!student) return lib.redirect(res, '/admin?tab=students');
+    if (!student) return lib.redirect(res, `${A}?tab=students`);
     return lib.html(
       res,
       views.layout({ admin: true,
@@ -447,14 +453,14 @@ async function handle(req, res, ctx) {
     });
     return lib.redirect(
       res,
-      '/admin/student/' + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب ✓ ابعتله الكود')
+      `${A}/student/` + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب ✓ ابعتله الكود')
     );
   }
 
   if (method === 'POST' && sm) {
     const id = decodeURIComponent(sm[1]);
     const existing = store.getStudent(id);
-    if (!existing) return lib.redirect(res, '/admin?tab=students');
+    if (!existing) return lib.redirect(res, `${A}?tab=students`);
     const fields = lib.parseForm(await lib.readBody(req, 256 * 1024));
     const phone = studentAuth.normPhone(fields.phone) || existing.phone;
     const clash = store.findStudentByPhone(phone).filter((s) => s.id !== id);
@@ -481,7 +487,7 @@ async function handle(req, res, ctx) {
         courseIds: courseList(fields),
       })
     );
-    return lib.redirect(res, '/admin/student/' + id + '?notice=' + encodeURIComponent('تم حفظ بيانات الطالب ✓'));
+    return lib.redirect(res, `${A}/student/` + id + '?notice=' + encodeURIComponent('تم حفظ بيانات الطالب ✓'));
   }
 
   sm = pathname.match(/^\/admin\/student\/([^/]+)\/reset$/);
@@ -491,10 +497,10 @@ async function handle(req, res, ctx) {
       store.saveStudent(Object.assign({}, student, { code: studentAuth.uniqueCode() }));
       return lib.redirect(
         res,
-        '/admin/student/' + student.id + '?notice=' + encodeURIComponent('تم توليد كود جديد — الكود القديم بقى مش شغّال')
+        `${A}/student/` + student.id + '?notice=' + encodeURIComponent('تم توليد كود جديد — الكود القديم بقى مش شغّال')
       );
     }
-    return lib.redirect(res, '/admin?tab=students');
+    return lib.redirect(res, `${A}?tab=students`);
   }
 
   sm = pathname.match(/^\/admin\/student\/([^/]+)\/reset-password$/);
@@ -504,10 +510,10 @@ async function handle(req, res, ctx) {
       const saved = studentAuth.resetPassword(student);
       return lib.redirect(
         res,
-        '/admin/student/' + saved.id + '?notice=' + encodeURIComponent('اتعمل باسورد جديد ✓ الكود الجديد فوق — ابعته للطالب. الباسورد القديم بقى مش شغّال.')
+        `${A}/student/` + saved.id + '?notice=' + encodeURIComponent('اتعمل باسورد جديد ✓ الكود الجديد فوق — ابعته للطالب. الباسورد القديم بقى مش شغّال.')
       );
     }
-    return lib.redirect(res, '/admin?tab=students');
+    return lib.redirect(res, `${A}?tab=students`);
   }
 
   sm = pathname.match(/^\/admin\/student\/([^/]+)\/force-password$/);
@@ -517,10 +523,10 @@ async function handle(req, res, ctx) {
       const saved = studentAuth.forceNewPassword(student);
       return lib.redirect(
         res,
-        '/admin/student/' + saved.id + '?notice=' + encodeURIComponent('هيتطلب منه يعمل باسورد جديد أول ما يدخل — أي جلسة مفتوحة ليه اتقفلت.')
+        `${A}/student/` + saved.id + '?notice=' + encodeURIComponent('هيتطلب منه يعمل باسورد جديد أول ما يدخل — أي جلسة مفتوحة ليه اتقفلت.')
       );
     }
-    return lib.redirect(res, '/admin?tab=students');
+    return lib.redirect(res, `${A}?tab=students`);
   }
 
   sm = pathname.match(/^\/admin\/student\/([^/]+)\/block$/);
@@ -530,27 +536,27 @@ async function handle(req, res, ctx) {
       store.saveStudent(Object.assign({}, student, { active: !student.active }));
       return lib.redirect(
         res,
-        '/admin?tab=students&notice=' + encodeURIComponent(student.active ? 'تم إيقاف الطالب' : 'تم تفعيل الطالب')
+        `${A}?tab=students&notice=` + encodeURIComponent(student.active ? 'تم إيقاف الطالب' : 'تم تفعيل الطالب')
       );
     }
-    return lib.redirect(res, '/admin?tab=students');
+    return lib.redirect(res, `${A}?tab=students`);
   }
 
   sm = pathname.match(/^\/admin\/student\/([^/]+)\/delete$/);
   if (method === 'POST' && sm) {
     store.deleteStudent(decodeURIComponent(sm[1]));
-    return lib.redirect(res, '/admin?tab=students&notice=' + encodeURIComponent('تم حذف الطالب'));
+    return lib.redirect(res, `${A}?tab=students&notice=` + encodeURIComponent('تم حذف الطالب'));
   }
 
   // one click: create a student from a homework submission or an exam attempt
   let fm = pathname.match(/^\/admin\/student\/from-homework\/([^/]+)$/);
   if (method === 'POST' && fm) {
     const hw = store.getHomework(decodeURIComponent(fm[1]));
-    if (!hw) return lib.redirect(res, '/admin?tab=homework');
+    if (!hw) return lib.redirect(res, `${A}?tab=homework`);
     const phone = studentAuth.normPhone(hw.phone);
     const existing = store.findStudentByPhone(phone);
     if (existing.length) {
-      return lib.redirect(res, '/admin/student/' + existing[0].id + '?notice=' + encodeURIComponent('الطالب ده موجود بالفعل'));
+      return lib.redirect(res, `${A}/student/` + existing[0].id + '?notice=' + encodeURIComponent('الطالب ده موجود بالفعل'));
     }
     const student = store.saveStudent({
       id: store.id('st'),
@@ -568,18 +574,18 @@ async function handle(req, res, ctx) {
     });
     return lib.redirect(
       res,
-      '/admin/student/' + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب من الواجب ✓')
+      `${A}/student/` + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب من الواجب ✓')
     );
   }
 
   fm = pathname.match(/^\/admin\/student\/from-attempt\/([^/]+)$/);
   if (method === 'POST' && fm) {
     const attempt = store.getAttempt(decodeURIComponent(fm[1]));
-    if (!attempt) return lib.redirect(res, '/admin?tab=students');
+    if (!attempt) return lib.redirect(res, `${A}?tab=students`);
     const phone = studentAuth.normPhone(attempt.phone);
     const existing = store.findStudentByPhone(phone);
     if (existing.length) {
-      return lib.redirect(res, '/admin/student/' + existing[0].id + '?notice=' + encodeURIComponent('الطالب ده موجود بالفعل'));
+      return lib.redirect(res, `${A}/student/` + existing[0].id + '?notice=' + encodeURIComponent('الطالب ده موجود بالفعل'));
     }
     const lesson = store.getLesson(attempt.lessonId);
     const student = store.saveStudent({
@@ -598,7 +604,7 @@ async function handle(req, res, ctx) {
     });
     return lib.redirect(
       res,
-      '/admin/student/' + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب من الامتحان ✓')
+      `${A}/student/` + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب من الامتحان ✓')
     );
   }
 
@@ -618,7 +624,7 @@ async function handle(req, res, ctx) {
     store.updateHomework(decodeURIComponent(m[1]), {
       status: fields.status === 'reviewed' ? 'reviewed' : 'new',
     });
-    return lib.redirect(res, '/admin?tab=homework');
+    return lib.redirect(res, `${A}?tab=homework`);
   }
 
   m = pathname.match(/^\/admin\/homework\/([^/]+)\/delete$/);
@@ -627,7 +633,7 @@ async function handle(req, res, ctx) {
     if (hw) {
       try { fs.unlinkSync(path.join(UPLOAD_DIR, hw.storedPath)); } catch (e) {}
     }
-    return lib.redirect(res, '/admin?tab=homework&notice=' + encodeURIComponent('تم حذف التسليم'));
+    return lib.redirect(res, `${A}?tab=homework&notice=` + encodeURIComponent('تم حذف التسليم'));
   }
 
   if (method === 'GET' && pathname === '/admin/homework.csv') {
@@ -643,7 +649,7 @@ async function handle(req, res, ctx) {
         h.submittedAt,
         h.originalName,
         h.status === 'reviewed' ? 'اتصحح' : 'جديد',
-        '/admin/homework/' + h.id + '/file',
+        `${A}/homework/` + h.id + '/file',
       ]);
     }
     const csv = rows
@@ -653,6 +659,79 @@ async function handle(req, res, ctx) {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': 'attachment; filename="homework.csv"',
     });
+  }
+
+  // ---- manual payments: confirm / reject ----
+  let pm = pathname.match(/^\/admin\/order\/([^/]+)\/confirm$/);
+  if (method === 'POST' && pm) {
+    const out = payments.confirmOrder(decodeURIComponent(pm[1]));
+    if (out.error) return lib.redirect(res, `${A}?tab=orders&notice=` + encodeURIComponent('الطلب مش موجود'));
+    const msg =
+      out.student && out.student.passwordHash
+        ? 'اتأكد ✓ الكورس اتفعّل على حساب ' + out.student.name + ' — بيدخل بالباسورد بتاعه'
+        : 'اتأكد ✓ كود الطالب: ' + (out.code || '');
+    return lib.redirect(res, `${A}?tab=orders&notice=` + encodeURIComponent(msg));
+  }
+
+  pm = pathname.match(/^\/admin\/order\/([^/]+)\/reject$/);
+  if (method === 'POST' && pm) {
+    const fields = lib.parseForm(await lib.readBody(req, 64 * 1024));
+    payments.rejectOrder(decodeURIComponent(pm[1]), fields.reason);
+    return lib.redirect(res, `${A}?tab=orders&notice=` + encodeURIComponent('الطلب اترفض'));
+  }
+
+  // ---- backup: everything as one zip, dated ----
+  if (method === 'GET' && pathname === '/admin/export') {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const entries = [];
+    const lines = [
+      'نسخة احتياطية من منصة ساينس جينيس',
+      'اتعملت في: ' + new Date().toISOString(),
+      '',
+      'اللي جوه:',
+      '  data/      ملفات البيانات (الطلاب، الدروس، الامتحانات، الواجبات، النتائج، الاشتراكات، الإعدادات)',
+      '  uploads/   ملفات الواجبات اللي رفعها الطلبة',
+      '',
+      'إزاي ترجعها:',
+      '  1) فك الضغط.',
+      '  2) حط مجلد data مكان مجلد data في المشروع، ونفس الكلام لمجلد uploads.',
+      '  3) شغّل السيرفر تاني.',
+      '',
+      'ملحوظة: فيديوهات الدروس والشيتات مش جوه النسخة دي لأنها مش بتتغير.',
+    ];
+    entries.push({ name: 'README.txt', data: Buffer.from(lines.join('\n'), 'utf8') });
+    for (const name of ['site', 'courses', 'lessons', 'exams', 'homework', 'attempts', 'students', 'orders']) {
+      try {
+        entries.push({ name: 'data/' + name + '.json', data: fs.readFileSync(path.join(store.DATA, name + '.json')) });
+      } catch (e) {}
+    }
+    const walk = (dir, prefix) => {
+      let list = [];
+      try {
+        list = fs.readdirSync(dir, { withFileTypes: true });
+      } catch (e) {
+        return;
+      }
+      for (const item of list) {
+        const full = path.join(dir, item.name);
+        if (item.isDirectory()) walk(full, prefix + item.name + '/');
+        else {
+          try {
+            entries.push({ name: prefix + item.name, data: fs.readFileSync(full) });
+          } catch (e) {}
+        }
+      }
+    };
+    walk(path.join(UPLOAD_DIR, 'homework'), 'uploads/homework/');
+    const buf = lib.zipStore(entries);
+    res.writeHead(200, {
+      'Content-Type': 'application/zip',
+      'Content-Length': buf.length,
+      'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent('science-genius-backup-' + stamp + '.zip'),
+      'Cache-Control': 'no-store',
+    });
+    res.end(buf);
+    return;
   }
 
   // ---- settings ----
@@ -668,6 +747,11 @@ async function handle(req, res, ctx) {
     next.teacher = Object.assign({}, next.teacher, {
       name: String(fields.teacherName || '').trim(),
       bio: String(fields.teacherBio || '').trim(),
+    });
+    next.payments = Object.assign({}, next.payments, {
+      vodafone: String(fields.payVodafone || '').trim(),
+      instapay: String(fields.payInstapay || '').trim(),
+      note: String(fields.payNote || '').trim(),
     });
     next.contact = Object.assign({}, next.contact, {
       phone: String(fields.contactPhone || '').trim(),
@@ -694,12 +778,12 @@ async function handle(req, res, ctx) {
     const cookie = String(fields.adminCode || '').trim().length >= 4 ? authCookie(next) : undefined;
     return lib.redirect(
       res,
-      '/admin?tab=settings&notice=' + encodeURIComponent('تم حفظ الإعدادات ✓'),
+      `${A}?tab=settings&notice=` + encodeURIComponent('تم حفظ الإعدادات ✓'),
       cookie ? { 'Set-Cookie': cookie } : undefined
     );
   }
 
-  return lib.redirect(res, '/admin');
+  return lib.redirect(res, `${A}`);
 }
 
 module.exports = { handle, adminCode, isAuthed };

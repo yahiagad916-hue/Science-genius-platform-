@@ -13,7 +13,7 @@ function videoBlock(video, title, lessonId) {
       ? `<button type="button" class="video-cover" data-video-cover aria-label="تشغيل الفيديو">
           <span class="vc-play" aria-hidden="true">▶</span>
           <span class="vc-title">هنا هيظهر فيديو الدرس</span>
-          <span class="vc-sub">بيترفع من لوحة المدرس — لينك يوتيوب أو ملف فيديو</span>
+          <span class="vc-sub">الفيديو هيتضاف هنا قريب</span>
         </button>`
       : '';
     const src = lessonId ? '/media/' + encodeURIComponent(lessonId) : video.src;

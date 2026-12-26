@@ -10,6 +10,7 @@ const lessonViews = require('./views-lesson');
 const studentViews = require('./views-student');
 const studentAuth = require('./student-auth');
 const adminRoutes = require('./routes-admin');
+const payments = require('./payments');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -489,9 +490,15 @@ const server = http.createServer(async (req, res) => {
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
   const method = req.method.toUpperCase();
   const student = studentAuth.current(req);
+  // The teacher panel answers on ADMIN_PATH only; /admin itself is dead.
+  const ADMIN = lib.adminBase();
+  const adminPath =
+    pathname === ADMIN || pathname.startsWith(ADMIN + '/')
+      ? '/admin' + pathname.slice(ADMIN.length)
+      : null;
 
   try {
-    if (student && studentAuth.mustSetPassword(student) && !passwordFreePath(pathname)) {
+    if (student && studentAuth.mustSetPassword(student) && !adminPath && !passwordFreePath(pathname)) {
       const back = pathname + (url.search || '');
       return lib.redirect(res, '/set-password?first=1&next=' + encodeURIComponent(back));
     }
@@ -527,9 +534,10 @@ const server = http.createServer(async (req, res) => {
       if (m) return handleLesson(req, res, decodeURIComponent(m[1]), url.searchParams, student, url);
       m = pathname.match(/^\/attempt\/([^/]+)$/);
       if (m) return handleAttempt(req, res, decodeURIComponent(m[1]), student);
-      if (pathname === '/admin' || pathname.startsWith('/admin/')) {
-        return adminRoutes.handle(req, res, { url, pathname, method });
-      }
+      if (pathname === '/subscribe') return payments.sendSubscribe(req, res, store.getSite(), {});
+      m = pathname.match(/^\/subscribe\/order\/([A-Za-z0-9_]+)$/);
+      if (m) return payments.sendOrder(req, res, store.getSite(), m[1]);
+      if (adminPath) return adminRoutes.handle(req, res, { url, pathname: adminPath, method });
       return notFoundPage(res, student);
     }
 
@@ -543,9 +551,8 @@ const server = http.createServer(async (req, res) => {
       if (m) return handleHomeworkPost(req, res, decodeURIComponent(m[1]), student, url);
       m = pathname.match(/^\/lesson\/([^/]+)\/exam$/);
       if (m) return handleExamPost(req, res, decodeURIComponent(m[1]), student, url);
-      if (pathname === '/admin' || pathname.startsWith('/admin/')) {
-        return adminRoutes.handle(req, res, { url, pathname, method });
-      }
+      if (pathname === '/subscribe') return payments.handleSubscribePost(req, res, store.getSite());
+      if (adminPath) return adminRoutes.handle(req, res, { url, pathname: adminPath, method });
     }
 
     return notFoundPage(res, student);

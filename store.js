@@ -14,6 +14,7 @@ const FILES = {
   homework: 'homework.json',
   attempts: 'attempts.json',
   students: 'students.json',
+  orders: 'orders.json',
 };
 
 function fileFor(name) {
@@ -57,6 +58,7 @@ function getSite() {
     brand: { name: 'ساينس جينيس', latin: 'Science Genius', tagline: '' },
     teacher: { name: '', bio: '' },
     contact: { phone: '', whatsapp: '', email: '', city: '' },
+    payments: { vodafone: '', instapay: '', note: '' },
     years: [],
   });
 }
@@ -229,6 +231,41 @@ function deleteStudent(studentId) {
   write('students', read('students', []).filter((s) => s.id !== studentId));
 }
 
+// ---------- payment orders (manual transfer: Vodafone Cash / InstaPay) ----------
+function listOrders() {
+  return read('orders', []).slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+
+function getOrder(orderId) {
+  return read('orders', []).find((o) => o.id === orderId) || null;
+}
+
+function addOrder(order) {
+  const all = read('orders', []);
+  all.push(order);
+  write('orders', all);
+  return order;
+}
+
+function updateOrder(orderId, patch) {
+  const all = read('orders', []);
+  const i = all.findIndex((o) => o.id === orderId);
+  if (i < 0) return null;
+  all[i] = Object.assign({}, all[i], patch);
+  write('orders', all);
+  return all[i];
+}
+
+function nextOrderNo() {
+  const all = read('orders', []);
+  let max = 1000;
+  for (const o of all) {
+    const n = Number(o.no) || 0;
+    if (n > max) max = n;
+  }
+  return max + 1;
+}
+
 // ---------- admin secret ----------
 function adminSecret() {
   const p = path.join(DATA, 'secret.key');
@@ -278,5 +315,10 @@ module.exports = {
   findStudentByCode,
   saveStudent,
   deleteStudent,
+  listOrders,
+  getOrder,
+  addOrder,
+  updateOrder,
+  nextOrderNo,
   adminSecret,
 };

@@ -68,7 +68,11 @@ function parseForm(buf) {
   const out = {};
   const s = buf.toString('utf8');
   new URLSearchParams(s).forEach((v, k) => {
-    out[k] = v;
+    if (Object.prototype.hasOwnProperty.call(out, k)) {
+      out[k] = Array.isArray(out[k]) ? out[k].concat([v]) : [out[k], v];
+    } else {
+      out[k] = v;
+    }
   });
   return out;
 }

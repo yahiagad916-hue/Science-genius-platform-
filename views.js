@@ -87,7 +87,11 @@ ${body}
       ${contact.city ? `<span>${esc(contact.city)}</span>` : ''}
       ${contact.phone ? `<span>${esc(contact.phone)}</span>` : ''}
       ${contact.email ? `<span>${esc(contact.email)}</span>` : ''}
-      <a href="/subscribe" class="foot-link">اشترك في كورس</a>
+      ${
+        site.payments && site.payments.publicEnabled === true
+          ? '<a href="/subscribe" class="foot-link">اشترك في كورس</a>'
+          : ''
+      }
     </div>
   </div>
 </footer>

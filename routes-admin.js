@@ -830,6 +830,7 @@ async function handle(req, res, ctx) {
       vodafone: String(fields.payVodafone || '').trim(),
       instapay: String(fields.payInstapay || '').trim(),
       note: String(fields.payNote || '').trim(),
+      publicEnabled: fields.payPublic === '1' || fields.payPublic === 'on',
     });
     next.contact = Object.assign({}, next.contact, {
       phone: String(fields.contactPhone || '').trim(),

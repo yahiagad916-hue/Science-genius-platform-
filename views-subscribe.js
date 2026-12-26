@@ -148,6 +148,28 @@ function orderPage({ site, order, student, maskedPhone, priceLabel }) {
   </section>`;
 }
 
+function waLink(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.length >= 8 ? 'https://wa.me/' + digits : '';
+}
+
+// Shown instead of the form when the teacher has the public subscribe page off.
+function paymentsOffPage({ site }) {
+  const contact = (site && site.contact) || {};
+  const wa = waLink(contact.whatsapp || contact.phone);
+  return `<section class="wrap section narrow">
+    <div class="card login-card">
+      <div class="lock-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.6" r="1.3" fill="currentColor" stroke="none"/></svg></div>
+      <h1 class="page-title">الاشتراك مقفول حاليًا</h1>
+      <p class="page-sub">المنصة مش بتستقبل طلبات اشتراك دلوقتي. لو عايز تشترك، كلّم المدرس وهو بيفتح لك الكورس على حسابك مباشرة.</p>
+      <div class="result-actions">
+        <a class="btn btn-primary" href="/">ارجع للرئيسية</a>
+        ${wa ? `<a class="btn btn-ghost" href="${esc(wa)}" rel="noopener">كلّم المدرس</a>` : ''}
+      </div>
+    </div>
+  </section>`;
+}
+
 function missingOrderPage({ site }) {
   return `<section class="wrap section narrow">
     <div class="card order-card">
@@ -158,4 +180,4 @@ function missingOrderPage({ site }) {
   </section>`;
 }
 
-module.exports = { subscribePage, orderPage, missingOrderPage, METHOD_LABEL };
+module.exports = { subscribePage, orderPage, missingOrderPage, paymentsOffPage, METHOD_LABEL };

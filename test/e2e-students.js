@@ -410,8 +410,52 @@ async function main() {
   const claimCourse = await request(base, claimer, 'GET', '/course/' + courseA.id);
   check('so the course is open immediately', claimCourse.status === 200, 'status ' + claimCourse.status);
 
+  // ---------- the subscribe page starts closed ----------
+  console.log('\n13. The subscribe page is closed until the teacher opens it');
+  const offPage = await request(base, null, 'GET', '/subscribe');
+  check(
+    'a direct visit says the platform is not taking payments',
+    offPage.status === 200 && offPage.text.includes('الاشتراك مقفول'),
+    'status ' + offPage.status
+  );
+  check('and does not show the payment form', !offPage.text.includes('name="reference"'));
+  const homeOff = await request(base, null, 'GET', '/');
+  check('no subscribe link on the home page', !homeOff.text.includes('href="/subscribe"'));
+  const ordersBefore = readJson(dataDir, 'orders').length;
+  const sneaky = await request(base, null, 'POST', '/subscribe', {
+    form: { name: 'كريم أشرف محمود', phone: '01077776666', courseId: courseA.id, method: 'vodafone', reference: '1234' },
+  });
+  check(
+    'posting the form directly creates nothing',
+    sneaky.location === '/subscribe' && readJson(dataDir, 'orders').length === ordersBefore,
+    sneaky.location
+  );
+
+  const settingsForm = (extra) =>
+    Object.assign(
+      {
+        brandName: 'ساينس جينيس',
+        brandHeadline: 'شرح مختلف',
+        brandTagline: 'منصة',
+        teacherName: 'المدرس',
+        payVodafone: '01000000000',
+        payInstapay: '',
+        payNote: '',
+        contactPhone: '',
+      },
+      extra || {}
+    );
+  const opened = await request(base, teacher, 'POST', '/staffroom-9k4/settings', {
+    form: settingsForm({ payPublic: '1' }),
+  });
+  check('the teacher can turn it on from settings', opened.status === 303);
+  const onPage = await request(base, null, 'GET', '/subscribe');
+  check('the form comes back', onPage.status === 200 && onPage.text.includes('name="reference"'));
+  const homeOn = await request(base, null, 'GET', '/');
+  check('and the footer link with it', homeOn.text.includes('href="/subscribe"'));
+
   // ---------- a payment order still gates a course ----------
-  console.log('\n13. A confirmed payment opens a course on an existing account');
+  console.log('\n14. A confirmed payment opens a course on an existing account');
   const PAY_PHONE = '01077776666';
   const payer = jar();
   await request(base, payer, 'POST', '/signup', {
@@ -432,7 +476,7 @@ async function main() {
   check('no code was handed out', readJson(dataDir, 'orders').find((o) => o.id === orderId).code === '');
 
   // ---------- the backup still works ----------
-  console.log('\n14. The export still works');
+  console.log('\n15. The export still works');
   const zip = await fetch(base + '/staffroom-9k4/export', { headers: { cookie: teacher.header() } });
   const buf = Buffer.from(await zip.arrayBuffer());
   check('the backup downloads', zip.status === 200 && buf.length > 100, 'status ' + zip.status);
@@ -440,8 +484,15 @@ async function main() {
   check('it carries the students file', buf.includes(Buffer.from('students.json')));
   check('it carries the new codes file', buf.includes(Buffer.from('codes.json')));
 
+  // ---------- and it can be closed again ----------
+  console.log('\n15b. Turning it back off closes it again');
+  await request(base, teacher, 'POST', '/staffroom-9k4/settings', { form: settingsForm({}) });
+  const offAgain = await request(base, null, 'GET', '/subscribe');
+  check('the page is closed again', offAgain.text.includes('الاشتراك مقفول'));
+  check('the orders the teacher already has are untouched', readJson(dataDir, 'orders').length > 0);
+
   // ---------- sessions survive a restart ----------
-  console.log('\n15. A restart does not sign anyone out');
+  console.log('\n16. A restart does not sign anyone out');
   const beforeRestart = await request(base, claimer, 'GET', '/course/' + courseA.id);
   check('the session works before the restart', beforeRestart.status === 200);
   await stop(srv);

@@ -11,6 +11,13 @@ const subscribeViews = require('./views-subscribe');
 
 const METHODS = ['vodafone', 'instapay'];
 
+// The public subscribe page is off unless the teacher turns it on in settings.
+// Payment is optional: approving an account and opening a course is what lets a
+// student in.
+function publicEnabled(site) {
+  return !!(site && site.payments && site.payments.publicEnabled === true);
+}
+
 function payInfo(site) {
   const p = (site && site.payments) || {};
   const vodafone = String(p.vodafone || '').trim();
@@ -36,8 +43,20 @@ function priceLabel(course) {
 }
 
 // ---------- public pages ----------
+function sendPaymentsOff(req, res, site) {
+  lib.html(
+    res,
+    views.layout({
+      site,
+      title: 'الاشتراك مقفول حاليًا',
+      body: subscribeViews.paymentsOffPage({ site }),
+    })
+  );
+}
+
 function sendSubscribe(req, res, site, opts) {
   const o = opts || {};
+  if (!publicEnabled(site)) return sendPaymentsOff(req, res, site);
   lib.html(
     res,
     views.layout({
@@ -58,6 +77,9 @@ function sendSubscribe(req, res, site, opts) {
 }
 
 async function handleSubscribePost(req, res, site) {
+  // Nothing can be submitted while the page is closed, even by posting to the
+  // URL directly.
+  if (!publicEnabled(site)) return lib.redirect(res, '/subscribe');
   const fields = lib.parseForm(await lib.readBody(req, 128 * 1024));
   const name = String(fields.name || '').trim();
   const phone = studentAuth.normPhone(fields.phone);
@@ -198,9 +220,11 @@ function rejectOrder(orderId, reason) {
 
 module.exports = {
   METHODS,
+  publicEnabled,
   payInfo,
   maskPhone,
   priceLabel,
+  sendPaymentsOff,
   sendSubscribe,
   handleSubscribePost,
   sendOrder,

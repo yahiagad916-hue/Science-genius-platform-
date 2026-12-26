@@ -302,7 +302,13 @@ function adminPage({ site, tab, courses, lessons, homework, attempts, students, 
             <input id="s-instapay" name="payInstapay" type="text" dir="ltr" value="${esc((site.payments || {}).instapay || '')}" placeholder="name@instapay"></div>
           <div class="field"><label for="s-paynote">ملاحظة تظهر للي بيدفع (اختياري)</label>
             <input id="s-paynote" name="payNote" type="text" value="${esc((site.payments || {}).note || '')}" placeholder="مثال: اكتب اسمك في خانة الملاحظة"></div>
-          <p class="hint">لو سيبتهم فاضيين، صفحة الاشتراك هتقول «لسه متظبطش» ومش هتقبل طلبات دفع.</p>
+          <label class="check-line">
+            <input type="checkbox" name="payPublic" value="1"${
+              (site.payments || {}).publicEnabled === true ? ' checked' : ''
+            }>
+            <span>افتح صفحة الاشتراك للطلاب (مقفولة دلوقتي)</span>
+          </label>
+          <p class="hint">وهي مقفولة، مفيش أي لينك للاشتراك في صفحات الطالب، واللي يفتح /subscribe بيلاقي إن الاشتراك مقفول. طلبات الاشتراك القديمة بتفضل في تبويب «الاشتراكات» وبتتقبل عادي. لو سيبت بيانات الدفع فاضية، الصفحة هتقول «لسه متظبطش» ومش هتقبل طلبات دفع.</p>
         </div>
         <div class="field"><label for="s-code">كود دخول لوحة المدرس (اتركه فاضي لو مش عايز تغييره)</label><input id="s-code" name="adminCode" type="password" autocomplete="new-password" placeholder="••••••"></div>
         <div class="form-actions"><button class="btn btn-primary btn-lg" type="submit">احفظ الإعدادات</button></div>

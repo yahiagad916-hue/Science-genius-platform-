@@ -7,9 +7,8 @@
     "order": 1,
     "video": {
       "type": "file",
-      "url": "/uploads/videos/lesson-placeholder.mp4",
-      "src": "/uploads/videos/lesson-placeholder.mp4",
-      "placeholder": true
+      "src": "/uploads/videos/lesson-anwaa-eltafa3olat.mp4",
+      "url": "/uploads/videos/lesson-anwaa-eltafa3olat.mp4"
     },
     "sheet": {
       "path": "/uploads/sheets/sample-sheet.pdf",

@@ -40,9 +40,10 @@ function layout({ site, title, body, active = '', bodyClass = '', student = null
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B1220">
+<meta name="theme-color" content="#061834">
 <title>${esc(title ? title + ' — ' + brandName : brandName)}</title>
-<link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/logo-64.png" type="image/png" sizes="64x64">
+<link rel="apple-touch-icon" href="/assets/logo-180.png">
 <link rel="stylesheet" href="/assets/style.css">
 </head>
 <body class="${esc(bodyClass)}">
@@ -50,7 +51,7 @@ function layout({ site, title, body, active = '', bodyClass = '', student = null
 <header class="site-head">
   <div class="wrap head-inner">
     <a class="brand" href="/">
-      <img class="brand-mark" src="/assets/logo.svg" alt="" width="40" height="40">
+      <img class="brand-mark" src="/assets/logo.png" alt="" width="40" height="40">
       <span class="brand-text">
         <span class="brand-name">${esc(brandName)}</span>
         <span class="brand-sub">${esc(b.latin || '')}</span>
@@ -76,7 +77,7 @@ ${body}
 <footer class="site-foot">
   <div class="wrap foot-inner">
     <div class="foot-brand">
-      <img src="/assets/logo.svg" alt="" width="34" height="34">
+      <img class="foot-mark" src="/assets/logo.png" alt="" width="36" height="36">
       <div>
         <div class="foot-name">${esc(brandName)}</div>
         <div class="foot-tag">${esc(b.tagline || '')}</div>

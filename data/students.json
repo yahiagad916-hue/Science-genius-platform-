@@ -1,0 +1,15 @@
+[
+  {
+    "id": "st_demo0001",
+    "name": "طالب تجريبي",
+    "phone": "01000000001",
+    "code": "DEMO-2026",
+    "courseIds": ["co_science_prep3"],
+    "active": true,
+    "passwordHash": null,
+    "forcePassword": false,
+    "sessionEpoch": 0,
+    "createdAt": "2026-12-26T10:00:00.000Z",
+    "lastSignInAt": null
+  }
+]

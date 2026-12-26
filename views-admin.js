@@ -173,7 +173,7 @@ function lessonForm({ site, courses, lesson, exam, error }) {
   </section>`;
 }
 
-function adminPage({ site, tab, courses, lessons, homework, attempts, students, orders, stats, notice }) {
+function adminPage({ site, tab, courses, lessons, homework, attempts, students, orders, codes, stats, notice }) {
   const lessonRows = lessons
     .map((l) => {
       const course = courses.find((c) => c.id === l.courseId);
@@ -270,7 +270,7 @@ function adminPage({ site, tab, courses, lessons, homework, attempts, students, 
       <div class="table-wrap"><table class="table"><thead><tr><th>الدرس</th><th>الكورس</th><th>الترتيب</th><th>الشيت</th><th>الامتحان</th><th></th></tr></thead><tbody>${lessonRows || '<tr><td colspan="6" class="muted">مفيش دروس لسه.</td></tr>'}</tbody></table></div>`,
     courses: `<div class="panel-head"><h2>الكورسات</h2><a class="btn btn-primary" href="${A}/course/new">+ ضيف كورس</a></div>
       <div class="table-wrap"><table class="table"><thead><tr><th>الكورس</th><th>السنة</th><th>الدروس</th><th></th></tr></thead><tbody>${courseRows || '<tr><td colspan="4" class="muted">مفيش كورسات لسه.</td></tr>'}</tbody></table></div>`,
-    students: studentsViews.studentsPanel({ site, students: students || [], courses, attempts: attempts || [], lessons }),
+    students: studentsViews.studentsPanel({ site, students: students || [], courses, attempts: attempts || [], lessons, codes: codes || [] }),
     homework: `<div class="panel-head"><h2>الواجبات المسلّمة</h2><a class="btn btn-ghost" href="${A}/homework.csv">حمّل CSV</a></div>
       <div class="mobile-list">${hwCards || '<p class="muted">مفيش تسليمات لسه.</p>'}</div>
       <div class="table-wrap"><table class="table"><thead><tr><th>الطالب</th><th>الدرس</th><th>الوقت</th><th>الملف</th><th>الحالة</th><th></th></tr></thead><tbody>${hwRows || '<tr><td colspan="6" class="muted">مفيش تسليمات لسه.</td></tr>'}</tbody></table></div>`,

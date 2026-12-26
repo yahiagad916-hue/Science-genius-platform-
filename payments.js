@@ -127,14 +127,15 @@ function sendOrder(req, res, site, orderId) {
 }
 
 // ---------- teacher decisions ----------
-// Confirming is the only thing that grants access: it creates the account (or
-// adds the course to an existing one) and hands back the code to send the student.
+// Confirming is the only thing that grants access: it adds the course to the
+// student's account, and creates that account if he has not signed up yet.
+// No code changes hands: the student signs in with his own phone and password.
 function confirmOrder(orderId) {
   const order = store.getOrder(orderId);
   if (!order) return { error: 'missing' };
   if (order.status === 'confirmed') {
     const existing = order.studentId ? store.getStudent(order.studentId) : null;
-    return { order, student: existing, code: existing ? existing.code : order.code, already: true };
+    return { order, student: existing, already: true };
   }
   const course = store.getCourse(order.courseId);
   if (!course) return { error: 'course' };
@@ -144,21 +145,31 @@ function confirmOrder(orderId) {
   if (student) {
     const courseIds = Array.isArray(student.courseIds) ? student.courseIds.slice() : [];
     if (!courseIds.includes(course.id)) courseIds.push(course.id);
-    const patch = { courseIds };
-    if (!student.code) patch.code = studentAuth.uniqueCode();
-    student = store.saveStudent(Object.assign({}, student, patch));
+    // Paying and being confirmed is verification enough: approve as well, so a
+    // student who signed up five minutes ago is not left waiting.
+    student = store.saveStudent(
+      Object.assign({}, student, {
+        courseIds,
+        approved: true,
+        approvedAt: student.approvedAt || store.nowISO(),
+      })
+    );
   } else {
     student = store.saveStudent({
       id: store.id('st'),
       name: order.name,
       phone: order.phone,
-      code: studentAuth.uniqueCode(),
+      nationalId: null,
+      nationalIdMissing: true,
       courseIds: [course.id],
       active: true,
+      approved: true,
+      approvedAt: store.nowISO(),
       passwordHash: null,
       forcePassword: false,
       sessionEpoch: 0,
       createdAt: store.nowISO(),
+      signupAt: null,
       lastSignInAt: null,
       fromOrder: order.id,
     });
@@ -168,10 +179,10 @@ function confirmOrder(orderId) {
     status: 'confirmed',
     decidedAt: store.nowISO(),
     studentId: student.id,
-    code: student.code,
+    code: '',
     rejectReason: '',
   });
-  return { order: saved, student, code: student.code };
+  return { order: saved, student };
 }
 
 function rejectOrder(orderId, reason) {

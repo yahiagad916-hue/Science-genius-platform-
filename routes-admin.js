@@ -16,6 +16,55 @@ const UPLOAD_DIR = path.join(ROOT, 'uploads');
 const COOKIE = 'sg_admin';
 
 const attempts = new Map(); // ip -> { count, until }
+// A temporary password is shown to the teacher exactly once, right after it is
+// made. It lives here and never in a URL, a log or the page source.
+const tempPw = new Map(); // studentId -> password
+
+function renderStudentForm(res, site, opts) {
+  const o = opts || {};
+  return lib.html(
+    res,
+    views.layout({
+      admin: true,
+      site,
+      title: o.student ? 'تعديل طالب' : 'إضافة طالب',
+      body: studentsViews.studentForm({
+        site,
+        student: o.student || null,
+        courses: store.listCourses(),
+        lessons: store.listLessons(),
+        codes: store.listCodes(),
+        error: o.error || '',
+        notice: o.notice || '',
+        tempPassword: o.tempPassword || '',
+      }),
+    }),
+    o.status || 200
+  );
+}
+
+// Reads the national ID off a form and returns the fields to store, or an error
+// the teacher can fix. An empty box is allowed: some students under 15 have no
+// national ID yet.
+function nidPatch(fields, excludeId) {
+  const raw = String(fields.nationalId || '').trim();
+  if (!raw) {
+    return { nationalId: null, nationalIdMissing: true, birthDate: null, governorate: '', gender: '' };
+  }
+  const parsed = studentAuth.parseNid(raw);
+  if (parsed.error) return { error: 'الرقم القومي مش مظبوط — لازم ١٤ رقم وتاريخ ميلاد صحيح.' };
+  const clash = store
+    .listStudents()
+    .find((s) => s.id !== excludeId && studentAuth.normNid(s.nationalId) === parsed.nid);
+  if (clash) return { error: 'الرقم القومي ده مسجل على ' + clash.name + '.' };
+  return {
+    nationalId: parsed.nid,
+    nationalIdMissing: false,
+    birthDate: parsed.birthDate,
+    governorate: parsed.governorate,
+    gender: parsed.gender,
+  };
+}
 
 function adminCode(site) {
   return process.env.ADMIN_CODE || (site && site.adminCode) || 'genius2026';
@@ -25,11 +74,11 @@ function isAuthed(req, site) {
   const cookies = lib.parseCookies(req);
   const token = cookies[COOKIE];
   if (!token) return false;
-  return token === lib.hmac(store.adminSecret(), adminCode(site));
+  return token === lib.hmac(store.sessionSecret(), adminCode(site));
 }
 
 function authCookie(site) {
-  const value = lib.hmac(store.adminSecret(), adminCode(site));
+  const value = lib.hmac(store.sessionSecret(), adminCode(site));
   return (
     COOKIE +
     '=' +
@@ -72,6 +121,7 @@ function dashboard(req, res, site, notice, error) {
         homework,
         attempts: store.listAttempts(),
         students: store.listStudents(),
+        codes: store.listCodes(),
         orders: store.listOrders(),
         stats,
         notice: notice || url.searchParams.get('notice') || '',
@@ -366,33 +416,20 @@ async function handle(req, res, ctx) {
 
   // ---- students ----
   if (method === 'GET' && pathname === '/admin/student/new') {
-    return lib.html(
-      res,
-      views.layout({ admin: true,
-        site,
-        title: 'إضافة طالب',
-        body: studentsViews.studentForm({ site, student: null, courses: store.listCourses() }),
-      })
-    );
+    return renderStudentForm(res, site, {});
   }
 
   let sm = pathname.match(/^\/admin\/student\/([^/]+)$/);
   if (method === 'GET' && sm) {
     const student = store.getStudent(decodeURIComponent(sm[1]));
     if (!student) return lib.redirect(res, `${A}?tab=students`);
-    return lib.html(
-      res,
-      views.layout({ admin: true,
-        site,
-        title: 'تعديل طالب',
-        body: studentsViews.studentForm({
-          site,
-          student,
-          courses: store.listCourses(),
-          notice: url.searchParams.get('notice') || '',
-        }),
-      })
-    );
+    const shown = tempPw.get(student.id) || '';
+    tempPw.delete(student.id);
+    return renderStudentForm(res, site, {
+      student,
+      notice: url.searchParams.get('notice') || '',
+      tempPassword: shown,
+    });
   }
 
   const courseList = (fields) => {
@@ -405,55 +442,50 @@ async function handle(req, res, ctx) {
     const fields = lib.parseForm(await lib.readBody(req, 256 * 1024));
     const name = String(fields.name || '').trim();
     const phone = studentAuth.normPhone(fields.phone);
-    if (!name || phone.length < 8) {
-      return lib.html(
-        res,
-        views.layout({ admin: true,
-          site,
-          title: 'إضافة طالب',
-          body: studentsViews.studentForm({
-            site,
-            student: null,
-            courses: store.listCourses(),
-            error: 'اكتب اسم الطالب ورقم موبايل صح.',
-          }),
-        }),
-        400
-      );
+    if (!name || !studentAuth.validPhone(phone)) {
+      return renderStudentForm(res, site, {
+        error: 'اكتب اسم الطالب ورقم موبايل صح (01xxxxxxxxx).',
+        status: 400,
+      });
     }
     const existing = store.findStudentByPhone(phone);
     if (existing.length) {
-      return lib.html(
-        res,
-        views.layout({ admin: true,
-          site,
-          title: 'إضافة طالب',
-          body: studentsViews.studentForm({
-            site,
-            student: null,
-            courses: store.listCourses(),
-            error: 'في طالب مسجل بالرقم ده بالفعل (' + existing[0].name + '). افتحه وعدّل كورساته.',
-          }),
-        }),
-        409
-      );
+      return renderStudentForm(res, site, {
+        error: 'في طالب مسجل بالرقم ده بالفعل (' + existing[0].name + '). افتحه وعدّل كورساته.',
+        status: 409,
+      });
     }
-    const student = store.saveStudent({
-      id: store.id('st'),
-      name,
-      phone,
-      code: studentAuth.uniqueCode(),
-      courseIds: courseList(fields),
-      active: true,
-      passwordHash: null,
-      forcePassword: false,
-      sessionEpoch: 0,
-      createdAt: store.nowISO(),
-      lastSignInAt: null,
-    });
+    const nid = nidPatch(fields, null);
+    if (nid.error) return renderStudentForm(res, site, { error: nid.error, status: 400 });
+    // The teacher made this account himself, so it counts as verified. The
+    // student still has to claim it by signing up with this phone number.
+    const student = store.saveStudent(
+      Object.assign(
+        {
+          id: store.id('st'),
+          name,
+          phone,
+          courseIds: courseList(fields),
+          active: true,
+          approved: true,
+          approvedAt: store.nowISO(),
+          passwordHash: null,
+          forcePassword: false,
+          sessionEpoch: 0,
+          createdAt: store.nowISO(),
+          signupAt: null,
+          lastSignInAt: null,
+          addedByTeacher: true,
+        },
+        nid
+      )
+    );
     return lib.redirect(
       res,
-      `${A}/student/` + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب ✓ ابعتله الكود')
+      `${A}/student/` +
+        student.id +
+        '?notice=' +
+        encodeURIComponent('تم إضافة الطالب ✓ خليه يعمل حساب بنفس الرقم وبياخد الكورسات دي')
     );
   }
 
@@ -465,23 +497,16 @@ async function handle(req, res, ctx) {
     const phone = studentAuth.normPhone(fields.phone) || existing.phone;
     const clash = store.findStudentByPhone(phone).filter((s) => s.id !== id);
     if (clash.length) {
-      return lib.html(
-        res,
-        views.layout({ admin: true,
-          site,
-          title: 'تعديل طالب',
-          body: studentsViews.studentForm({
-            site,
-            student: existing,
-            courses: store.listCourses(),
-            error: 'الرقم ده مسجل لطالب تاني (' + clash[0].name + ').',
-          }),
-        }),
-        409
-      );
+      return renderStudentForm(res, site, {
+        student: existing,
+        error: 'الرقم ده مسجل لطالب تاني (' + clash[0].name + ').',
+        status: 409,
+      });
     }
+    const nid = nidPatch(fields, id);
+    if (nid.error) return renderStudentForm(res, site, { student: existing, error: nid.error, status: 400 });
     store.saveStudent(
-      Object.assign({}, existing, {
+      Object.assign({}, existing, nid, {
         name: String(fields.name || existing.name).trim(),
         phone,
         courseIds: courseList(fields),
@@ -490,30 +515,76 @@ async function handle(req, res, ctx) {
     return lib.redirect(res, `${A}/student/` + id + '?notice=' + encodeURIComponent('تم حفظ بيانات الطالب ✓'));
   }
 
-  sm = pathname.match(/^\/admin\/student\/([^/]+)\/reset$/);
+  // ---- approve a self-signup ----
+  sm = pathname.match(/^\/admin\/student\/([^/]+)\/approve$/);
   if (method === 'POST' && sm) {
     const student = store.getStudent(decodeURIComponent(sm[1]));
     if (student) {
-      store.saveStudent(Object.assign({}, student, { code: studentAuth.uniqueCode() }));
+      studentAuth.approve(student);
       return lib.redirect(
         res,
-        `${A}/student/` + student.id + '?notice=' + encodeURIComponent('تم توليد كود جديد — الكود القديم بقى مش شغّال')
+        `${A}/student/` + student.id + '?notice=' + encodeURIComponent('تمت الموافقة ✓ افتح له الكورسات اللي مشترك فيها')
       );
     }
     return lib.redirect(res, `${A}?tab=students`);
   }
 
-  sm = pathname.match(/^\/admin\/student\/([^/]+)\/reset-password$/);
+  // ---- a temporary password, for a student who forgot his ----
+  sm = pathname.match(/^\/admin\/student\/([^/]+)\/temp-password$/);
   if (method === 'POST' && sm) {
     const student = store.getStudent(decodeURIComponent(sm[1]));
     if (student) {
-      const saved = studentAuth.resetPassword(student);
+      const out = studentAuth.setTempPassword(student);
+      tempPw.set(student.id, out.password);
       return lib.redirect(
         res,
-        `${A}/student/` + saved.id + '?notice=' + encodeURIComponent('اتعمل باسورد جديد ✓ الكود الجديد فوق — ابعته للطالب. الباسورد القديم بقى مش شغّال.')
+        `${A}/student/` + student.id + '?notice=' + encodeURIComponent('اتعمل باسورد مؤقت ✓ ابعته للطالب — الباسورد القديم وأي جلسة مفتوحة بقوا مش شغالين')
       );
     }
     return lib.redirect(res, `${A}?tab=students`);
+  }
+
+  // ---- issue an access code for one student ----
+  sm = pathname.match(/^\/admin\/student\/([^/]+)\/codes$/);
+  if (method === 'POST' && sm) {
+    const student = store.getStudent(decodeURIComponent(sm[1]));
+    if (!student) return lib.redirect(res, `${A}?tab=students`);
+    const fields = lib.parseForm(await lib.readBody(req, 64 * 1024));
+    const target = String(fields.target || '');
+    const sep = target.indexOf(':');
+    const scope = sep > 0 ? target.slice(0, sep) : '';
+    const targetId = sep > 0 ? target.slice(sep + 1) : '';
+    const out = studentAuth.issueCode({
+      studentId: student.id,
+      scope,
+      targetId,
+      days: Number(fields.days) || 0,
+      note: fields.note,
+    });
+    if (out.error) {
+      return lib.redirect(
+        res,
+        `${A}/student/` + student.id + '?notice=' + encodeURIComponent('اختار كورس أو درس الأول')
+      );
+    }
+    return lib.redirect(
+      res,
+      `${A}/student/` +
+        student.id +
+        '?notice=' +
+        encodeURIComponent('اتعمل الكود ' + out.grant.code + ' ✓ ابعته للطالب وهو بيكتبه على حسابه')
+    );
+  }
+
+  // ---- revoke a code ----
+  let cm = pathname.match(/^\/admin\/code\/([^/]+)\/revoke$/);
+  if (method === 'POST' && cm) {
+    const out = studentAuth.revokeCode(decodeURIComponent(cm[1]));
+    return lib.redirect(
+      res,
+      `${A}?tab=students&notice=` +
+        encodeURIComponent(out.error ? 'الكود مش موجود' : 'تم إلغاء الكود ✓ — الطالب مش هيشوف اللي كان مفتوح بيه')
+    );
   }
 
   sm = pathname.match(/^\/admin\/student\/([^/]+)\/force-password$/);
@@ -562,19 +633,23 @@ async function handle(req, res, ctx) {
       id: store.id('st'),
       name: hw.studentName,
       phone,
-      code: studentAuth.uniqueCode(),
+      nationalId: null,
+      nationalIdMissing: true,
       courseIds: hw.courseId ? [hw.courseId] : [],
       active: true,
+      approved: true,
+      approvedAt: store.nowISO(),
       passwordHash: null,
       forcePassword: false,
       sessionEpoch: 0,
       createdAt: store.nowISO(),
+      signupAt: null,
       lastSignInAt: null,
       fromHomework: hw.id,
     });
     return lib.redirect(
       res,
-      `${A}/student/` + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب من الواجب ✓')
+      `${A}/student/` + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب من الواجب ✓ خليه يعمل حساب بنفس رقمه')
     );
   }
 
@@ -592,19 +667,23 @@ async function handle(req, res, ctx) {
       id: store.id('st'),
       name: attempt.studentName,
       phone,
-      code: studentAuth.uniqueCode(),
+      nationalId: null,
+      nationalIdMissing: true,
       courseIds: lesson ? [lesson.courseId] : [],
       active: true,
+      approved: true,
+      approvedAt: store.nowISO(),
       passwordHash: null,
       forcePassword: false,
       sessionEpoch: 0,
       createdAt: store.nowISO(),
+      signupAt: null,
       lastSignInAt: null,
       fromAttempt: attempt.id,
     });
     return lib.redirect(
       res,
-      `${A}/student/` + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب من الامتحان ✓')
+      `${A}/student/` + student.id + '?notice=' + encodeURIComponent('تم إضافة الطالب من الامتحان ✓ خليه يعمل حساب بنفس رقمه')
     );
   }
 
@@ -666,10 +745,9 @@ async function handle(req, res, ctx) {
   if (method === 'POST' && pm) {
     const out = payments.confirmOrder(decodeURIComponent(pm[1]));
     if (out.error) return lib.redirect(res, `${A}?tab=orders&notice=` + encodeURIComponent('الطلب مش موجود'));
-    const msg =
-      out.student && out.student.passwordHash
-        ? 'اتأكد ✓ الكورس اتفعّل على حساب ' + out.student.name + ' — بيدخل بالباسورد بتاعه'
-        : 'اتأكد ✓ كود الطالب: ' + (out.code || '');
+    const msg = out.student
+      ? 'اتأكد ✓ الكورس اتفعّل على حساب ' + out.student.name + ' — بيدخل برقمه والباسورد بتاعه'
+      : 'اتأكد ✓';
     return lib.redirect(res, `${A}?tab=orders&notice=` + encodeURIComponent(msg));
   }
 
@@ -689,7 +767,7 @@ async function handle(req, res, ctx) {
       'اتعملت في: ' + new Date().toISOString(),
       '',
       'اللي جوه:',
-      '  data/      ملفات البيانات (الطلاب، الدروس، الامتحانات، الواجبات، النتائج، الاشتراكات، الإعدادات)',
+      '  data/      ملفات البيانات (الطلاب، الدروس، الامتحانات، الواجبات، النتائج، الاشتراكات، الأكواد، الإعدادات)',
       '  uploads/   ملفات الواجبات اللي رفعها الطلبة',
       '',
       'إزاي ترجعها:',
@@ -700,7 +778,7 @@ async function handle(req, res, ctx) {
       'ملحوظة: فيديوهات الدروس والشيتات مش جوه النسخة دي لأنها مش بتتغير.',
     ];
     entries.push({ name: 'README.txt', data: Buffer.from(lines.join('\n'), 'utf8') });
-    for (const name of ['site', 'courses', 'lessons', 'exams', 'homework', 'attempts', 'students', 'orders']) {
+    for (const name of ['site', 'courses', 'lessons', 'exams', 'homework', 'attempts', 'students', 'orders', 'codes']) {
       try {
         entries.push({ name: 'data/' + name + '.json', data: fs.readFileSync(path.join(store.DATA, name + '.json')) });
       } catch (e) {}

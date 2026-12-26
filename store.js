@@ -4,7 +4,12 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const DATA = path.join(__dirname, 'data');
+// DATA_DIR lets the test suite run against a throwaway copy of the collections.
+// Production never sets it.
+const DATA = process.env.DATA_DIR || path.join(__dirname, 'data');
+try {
+  fs.mkdirSync(DATA, { recursive: true });
+} catch (e) {}
 
 const FILES = {
   site: 'site.json',
@@ -15,6 +20,7 @@ const FILES = {
   attempts: 'attempts.json',
   students: 'students.json',
   orders: 'orders.json',
+  codes: 'codes.json',
 };
 
 function fileFor(name) {
@@ -229,6 +235,33 @@ function saveStudent(student) {
 
 function deleteStudent(studentId) {
   write('students', read('students', []).filter((s) => s.id !== studentId));
+  // his access codes go with him
+  write('codes', read('codes', []).filter((c) => c.studentId !== studentId));
+}
+
+// ---------- access codes (grants) ----------
+function listCodes() {
+  return read('codes', []).slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+
+function getCode(codeId) {
+  return read('codes', []).find((c) => c.id === codeId) || null;
+}
+
+function addCode(code) {
+  const all = read('codes', []);
+  all.push(code);
+  write('codes', all);
+  return code;
+}
+
+function updateCode(codeId, patch) {
+  const all = read('codes', []);
+  const i = all.findIndex((c) => c.id === codeId);
+  if (i < 0) return null;
+  all[i] = Object.assign({}, all[i], patch);
+  write('codes', all);
+  return all[i];
 }
 
 // ---------- payment orders (manual transfer: Vodafone Cash / InstaPay) ----------
@@ -264,6 +297,15 @@ function nextOrderNo() {
     if (n > max) max = n;
   }
   return max + 1;
+}
+
+// ---------- session / cookie secret ----------
+// Set APP_SECRET on the host and sessions survive every redeploy. Without it we
+// fall back to a generated file, which only survives while the disk does.
+function sessionSecret() {
+  const env = String(process.env.APP_SECRET || '').trim();
+  if (env.length >= 16) return env;
+  return adminSecret();
 }
 
 // ---------- admin secret ----------
@@ -315,6 +357,11 @@ module.exports = {
   findStudentByCode,
   saveStudent,
   deleteStudent,
+  listCodes,
+  getCode,
+  addCode,
+  updateCode,
+  sessionSecret,
   listOrders,
   getOrder,
   addOrder,

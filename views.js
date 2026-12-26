@@ -140,8 +140,11 @@ function homePage({ site, courses, lessonCounts, stats, student = null }) {
         <h1 class="hero-title">${esc(b.headline || 'شرح مختلف.. تفهم بدل ما تحفظ')}</h1>
         <p class="hero-sub">${esc(b.tagline || '')}</p>
         <div class="hero-cta">
-          <a class="btn btn-primary btn-lg" href="#courses">ابدأ التعلم</a>
-          <a class="btn btn-ghost btn-lg" href="/year/${esc(years[0] ? years[0].id : '')}">شوف الكورسات</a>
+          ${student
+            ? `<a class="btn btn-primary btn-lg" href="#courses">كمل من هنا</a>
+               <a class="btn btn-ghost btn-lg" href="/code">عندي كود فتح</a>`
+            : `<a class="btn btn-primary btn-lg" href="/signup">اعمل حسابك</a>
+               <a class="btn btn-ghost btn-lg" href="/year/${esc(years[0] ? years[0].id : '')}">شوف الكورسات</a>`}
         </div>
         <div class="hero-stats">
           ${statPill(stats.courses, 'كورس')}

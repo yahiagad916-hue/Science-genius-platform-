@@ -76,7 +76,6 @@ function sendLogin(res, req, url, error) {
       title: 'دخول الطالب',
       body: studentViews.loginPage({
         site,
-        student,
         error: error || '',
         phone: url.searchParams.get('phone') || '',
         next: url.searchParams.get('next') || '/',
@@ -106,16 +105,93 @@ function sendSetPassword(res, req, url, student, error) {
   );
 }
 
+function isSecure(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  return proto === 'https' || !!req.socket.encrypted;
+}
+
 // Pages a student can reach before picking a password.
 function passwordFreePath(pathname) {
   return (
     pathname === '/set-password' ||
     pathname === '/logout' ||
     pathname === '/login' ||
+    pathname === '/signup' ||
     pathname === '/health' ||
     pathname.startsWith('/assets/') ||
     pathname === '/admin' ||
     pathname.startsWith('/admin/')
+  );
+}
+
+// Pages an account can reach while it waits for the teacher to approve it.
+function pendingFreePath(pathname) {
+  return (
+    pathname === '/pending' ||
+    pathname === '/set-password' ||
+    pathname === '/logout' ||
+    pathname === '/login' ||
+    pathname === '/signup' ||
+    pathname === '/health' ||
+    pathname.startsWith('/assets/') ||
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/')
+  );
+}
+
+function sendSignup(res, req, url, error) {
+  const site = siteData();
+  lib.html(
+    res,
+    views.layout({
+      site,
+      title: 'اعمل حسابك',
+      body: studentViews.signupPage({
+        site,
+        error: error || '',
+        values: {
+          name: url.searchParams.get('name') || '',
+          phone: url.searchParams.get('phone') || '',
+        },
+      }),
+    }),
+    error ? 400 : 200
+  );
+}
+
+function sendPending(res, req, url, student) {
+  const site = siteData();
+  lib.html(
+    res,
+    views.layout({
+      site,
+      student,
+      title: 'حسابك مستني الموافقة',
+      body: studentViews.pendingPage({ site, student }),
+    })
+  );
+}
+
+function sendCode(res, req, url, student) {
+  const site = siteData();
+  const grants = studentAuth.activeGrants(student.id).map((g) => ({
+    label: studentAuth.grantTargetLabel(g),
+    expiresAt: g.expiresAt,
+  }));
+  lib.html(
+    res,
+    views.layout({
+      site,
+      student,
+      title: 'كود فتح',
+      body: studentViews.codePage({
+        site,
+        student,
+        grants,
+        error: url.searchParams.get('error') || '',
+        notice: url.searchParams.get('notice') || '',
+      }),
+    })
   );
 }
 
@@ -156,7 +232,7 @@ function notFoundPage(res, student, text) {
 function coursesFor(student) {
   const all = store.listCourses().map(withCourseMeta);
   if (!student) return all;
-  return all.filter((c) => studentAuth.canAccess(student, c.id));
+  return all.filter((c) => studentAuth.canOpenCourse(student, c.id));
 }
 
 // ---------- public pages ----------
@@ -217,11 +293,17 @@ function handleCourse(req, res, courseId, student, url) {
   if (!student) return lib.redirect(res, loginUrlFor(url));
   const raw = store.getCourse(courseId);
   if (!raw) return notFoundPage(res, student, 'الكورس مش موجود');
-  if (!studentAuth.canAccess(student, courseId))
+  if (!studentAuth.canOpenCourse(student, courseId))
     return deny(res, student, 'الكورس ده مش متاح لحسابك', 'الكورس ده مش من الكورسات اللي المدرس فتحها لك. لو محتاجه كلّمه وهو يضيفه لك.');
   const course = withCourseMeta(raw);
   const year = (site.years || []).find((y) => y.id === course.yearId);
-  const lessons = store.lessonsOfCourse(courseId).map(enrichLesson);
+  const allLessons = store.lessonsOfCourse(courseId).map(enrichLesson);
+  // A code can open one lesson inside a course the account does not own, so the
+  // course page lists only what this account can actually open.
+  const wholeCourse = studentAuth.canAccess(student, courseId);
+  const lessons = wholeCourse
+    ? allLessons
+    : allLessons.filter((l) => studentAuth.canOpenLesson(student, l));
   const examCount = lessons.filter((l) => l.hasExam).length;
   lib.html(
     res,
@@ -241,7 +323,7 @@ function handleLesson(req, res, lessonId, query, student, url) {
   if (!lesson) return notFoundPage(res, student, 'الدرس مش موجود');
   const courseRaw = store.getCourse(lesson.courseId);
   if (!courseRaw) return notFoundPage(res, student, 'الكورس مش موجود');
-  if (!studentAuth.canAccess(student, lesson.courseId))
+  if (!studentAuth.canOpenLesson(student, lesson))
     return deny(res, student, 'الدرس ده مش متاح لحسابك', 'الدرس ده جوه كورس مش مفتوح لحسابك.');
   const course = withCourseMeta(courseRaw);
   const year = (site.years || []).find((y) => y.id === course.yearId);
@@ -271,7 +353,7 @@ async function handleHomeworkPost(req, res, lessonId, student, url) {
   const lesson = store.getLesson(lessonId);
   if (!student) return lib.redirect(res, loginUrlFor(url));
   if (!lesson) return lib.redirect(res, '/?hwErr=lesson');
-  if (!studentAuth.canAccess(student, lesson.courseId))
+  if (!studentAuth.canOpenLesson(student, lesson))
     return deny(res, student, 'الدرس ده مش متاح لحسابك', 'الدرس ده جوه كورس مش مفتوح لحسابك.');
 
   let parsed;
@@ -331,7 +413,7 @@ function handleExamPage(req, res, lessonId, query, student, url) {
   if (!student) return lib.redirect(res, loginUrlFor(url));
   const lesson = store.getLesson(lessonId);
   if (!lesson) return notFoundPage(res, student, 'الدرس مش موجود');
-  if (!studentAuth.canAccess(student, lesson.courseId))
+  if (!studentAuth.canOpenLesson(student, lesson))
     return deny(res, student, 'الامتحان ده مش متاح لحسابك', 'الامتحان ده جوه كورس مش مفتوح لحسابك.');
   const exam = store.examOfLesson(lesson.id);
   if (!exam) return notFoundPage(res, student, 'مفيش امتحان على الدرس ده');
@@ -357,7 +439,7 @@ async function handleExamPost(req, res, lessonId, student, url) {
   if (!student) return lib.redirect(res, loginUrlFor(url));
   const exam = lesson && store.examOfLesson(lesson.id);
   if (!lesson || !exam) return notFoundPage(res, student, 'الدرس مش موجود');
-  if (!studentAuth.canAccess(student, lesson.courseId))
+  if (!studentAuth.canOpenLesson(student, lesson))
     return deny(res, student, 'الامتحان ده مش متاح لحسابك', 'الامتحان ده جوه كورس مش مفتوح لحسابك.');
   let fields;
   try {
@@ -417,7 +499,7 @@ function handleSheet(req, res, lessonId, student, url) {
   const lesson = store.getLesson(lessonId);
   if (!lesson || !lesson.sheet) return notFoundPage(res, student, 'الشيت مش موجود');
   if (!student) return lib.redirect(res, loginUrlFor(url));
-  if (!studentAuth.canAccess(student, lesson.courseId))
+  if (!studentAuth.canOpenLesson(student, lesson))
     return deny(res, student, 'الشيت ده مش متاح لحسابك', 'الشيت ده جوه كورس مش مفتوح لحسابك.');
   const file = path.join(UPLOAD_DIR, 'sheets', path.basename(decodeURIComponent(lesson.sheet.path)));
   return lib.serveFile(res, file, { download: lesson.sheet.name, cache: 'private, max-age=0' });
@@ -428,7 +510,7 @@ function handleMedia(req, res, lessonId, student, url) {
   const video = lesson && lesson.video;
   if (!lesson || !video || video.type !== 'file') return notFoundPage(res, student, 'الفيديو مش موجود');
   if (!student) return lib.redirect(res, loginUrlFor(url));
-  if (!studentAuth.canAccess(student, lesson.courseId))
+  if (!studentAuth.canOpenLesson(student, lesson))
     return deny(res, student, 'الفيديو ده مش متاح لحسابك', 'الفيديو ده جوه كورس مش مفتوح لحسابك.');
   const src = video.src || video.url || '';
   const file = path.join(UPLOAD_DIR, 'videos', path.basename(src));
@@ -436,11 +518,55 @@ function handleMedia(req, res, lessonId, student, url) {
 }
 
 // ---------- auth routes ----------
+async function handleSignupPost(req, res) {
+  const ip = req.socket.remoteAddress || '';
+  if (!signupAllowed(ip)) return lib.redirect(res, '/signup?error=throttled');
+  const raw = await lib.readBody(req, 64 * 1024);
+  const fields = lib.parseForm(raw);
+  const result = studentAuth.signUp({
+    name: fields.name,
+    phone: fields.phone,
+    nationalId: fields.nationalId,
+    password: fields.password,
+    confirm: fields.confirm,
+    noNid: fields.noNid === '1',
+  });
+  if (result.error) {
+    // Only their own name and phone travel in the URL; never the national ID.
+    return lib.redirect(
+      res,
+      '/signup?error=' +
+        encodeURIComponent(result.error) +
+        '&name=' +
+        encodeURIComponent(String(fields.name || '').slice(0, 80)) +
+        '&phone=' +
+        encodeURIComponent(String(fields.phone || '').slice(0, 20))
+    );
+  }
+  const cookie = { 'Set-Cookie': studentAuth.cookieFor(result.student, isSecure(req)) };
+  const next = studentAuth.isApproved(result.student) ? '/' : '/pending';
+  lib.redirect(res, next, cookie);
+}
+
+async function handleCodePost(req, res, student, url) {
+  if (!student) return lib.redirect(res, '/login?next=' + encodeURIComponent('/code'));
+  const raw = await lib.readBody(req, 32 * 1024);
+  const fields = lib.parseForm(raw);
+  const result = studentAuth.redeemCode(student, fields.code);
+  if (result.error) return lib.redirect(res, '/code?error=' + encodeURIComponent(result.error));
+  const g = result.grant;
+  const notice =
+    'الكود اتفعّل ✓ ' +
+    studentAuth.grantTargetLabel(g) +
+    (g.expiresAt ? ' — مفتوح لحد ' + views.fmtDate(g.expiresAt) : ' — مفتوح لحد ما المدرس يقفله');
+  lib.redirect(res, '/code?notice=' + encodeURIComponent(notice));
+}
+
 async function handleLoginPost(req, res) {
   const raw = await lib.readBody(req, 64 * 1024);
   const fields = lib.parseForm(raw);
   const next = fields.next && fields.next.startsWith('/') ? fields.next : '/';
-  const result = studentAuth.signIn(fields.phone, fields.code);
+  const result = studentAuth.signIn(fields.phone, fields.password, req.socket.remoteAddress || '');
   if (result.error) {
     return lib.redirect(
       res,
@@ -452,9 +578,12 @@ async function handleLoginPost(req, res) {
         encodeURIComponent(next)
     );
   }
-  const cookie = { 'Set-Cookie': studentAuth.cookieFor(result.student) };
+  const cookie = { 'Set-Cookie': studentAuth.cookieFor(result.student, isSecure(req)) };
   if (studentAuth.mustSetPassword(result.student)) {
     return lib.redirect(res, '/set-password?first=1&next=' + encodeURIComponent(next), cookie);
+  }
+  if (!studentAuth.isApproved(result.student)) {
+    return lib.redirect(res, '/pending', cookie);
   }
   lib.redirect(res, next, cookie);
 }
@@ -472,7 +601,23 @@ async function handleSetPasswordPost(req, res, student, url) {
   if (result.error) {
     return lib.redirect(res, '/set-password?error=' + result.error + '&next=' + encodeURIComponent(next));
   }
-  lib.redirect(res, next, { 'Set-Cookie': studentAuth.cookieFor(result.student) });
+  lib.redirect(res, next, { 'Set-Cookie': studentAuth.cookieFor(result.student, isSecure(req)) });
+}
+
+// A speed bump only: an account does nothing until the teacher approves it, so
+// the cap just stops a script filling the panel with junk signups.
+const signupHits = new Map();
+function signupAllowed(ip) {
+  const now = Date.now();
+  const rec = signupHits.get(ip) || { n: 0, until: now + 3600000 };
+  if (now > rec.until) {
+    rec.n = 0;
+    rec.until = now + 3600000;
+  }
+  rec.n += 1;
+  signupHits.set(ip, rec);
+  if (signupHits.size > 2000) signupHits.clear();
+  return rec.n <= 40;
 }
 
 // ---------- static ----------
@@ -503,6 +648,12 @@ const server = http.createServer(async (req, res) => {
       return lib.redirect(res, '/set-password?first=1&next=' + encodeURIComponent(back));
     }
 
+    // An account the teacher has not verified yet can sign in, but sees nothing
+    // until he approves it.
+    if (student && !studentAuth.isApproved(student) && !adminPath && !pendingFreePath(pathname)) {
+      return lib.redirect(res, '/pending');
+    }
+
     if (method === 'GET' || method === 'HEAD') {
       if (pathname === '/health') return lib.json(res, { ok: true, uptime: process.uptime() });
       if (pathname === '/favicon.ico')
@@ -511,6 +662,10 @@ const server = http.createServer(async (req, res) => {
         const done = handleStatic(res, pathname);
         if (done !== false) return;
       }
+      if (pathname === '/signup') {
+        if (student) return lib.redirect(res, '/');
+        return sendSignup(res, req, url, url.searchParams.get('error'));
+      }
       if (pathname === '/login') {
         if (student) return lib.redirect(res, url.searchParams.get('next') || '/');
         return sendLogin(res, req, url, url.searchParams.get('error'));
@@ -518,6 +673,14 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/set-password') {
         if (!student) return lib.redirect(res, loginUrlFor(url));
         return sendSetPassword(res, req, url, student, url.searchParams.get('error'));
+      }
+      if (pathname === '/pending') {
+        if (!student) return lib.redirect(res, loginUrlFor(url));
+        return sendPending(res, req, url, student);
+      }
+      if (pathname === '/code') {
+        if (!student) return lib.redirect(res, loginUrlFor(url));
+        return sendCode(res, req, url, student);
       }
       if (pathname === '/') return handleHome(req, res, url, student);
       if (pathname.startsWith('/year/'))
@@ -542,8 +705,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'POST') {
+      if (pathname === '/signup') return handleSignupPost(req, res);
       if (pathname === '/login') return handleLoginPost(req, res);
       if (pathname === '/set-password') return handleSetPasswordPost(req, res, student, url);
+      if (pathname === '/code') return handleCodePost(req, res, student, url);
       if (pathname === '/logout') {
         return lib.redirect(res, '/', { 'Set-Cookie': studentAuth.clearCookie() });
       }

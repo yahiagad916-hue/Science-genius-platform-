@@ -108,16 +108,11 @@ function orderPage({ site, order, student, maskedPhone, priceLabel }) {
     )
     .join('');
 
-  const hasPassword = !!(student && student.passwordHash);
   const codeBlock =
     order.status === 'confirmed'
-      ? hasPassword
-        ? `<div class="banner banner-ok">الكورس اتفعّل على حسابك ✓ ادخل برقمك والباسورد اللي اخترته.</div>`
-        : `<div class="order-code">
-            <div class="order-code-k">كود الدخول بتاعك</div>
-            <div class="order-code-v">${esc(order.code || (student && student.code) || '')}</div>
-            <p class="order-code-h">ادخل برقم موبايلك والكود ده مرة واحدة، وبعدها هتختار باسورد خاص بيك.</p>
-          </div>`
+      ? student
+        ? `<div class="banner banner-ok">الكورس اتفعّل على حسابك ✓ ادخل برقم موبايلك والباسورد بتاعك.</div>`
+        : `<div class="banner banner-ok">تم تأكيد الاشتراك ✓ اعمل حسابك على المنصة بنفس رقم الموبايل ده، والكورس هيتفتح لك على طول.</div>`
       : '';
 
   const rejectedBlock =
@@ -145,7 +140,7 @@ function orderPage({ site, order, student, maskedPhone, priceLabel }) {
       <div class="order-rows">${rows}</div>
       ${
         order.status === 'confirmed'
-          ? `<a class="btn btn-primary btn-block btn-lg" href="/login">دخول الطلاب</a>`
+          ? `<a class="btn btn-primary btn-block btn-lg" href="${student ? '/login' : '/signup'}">${student ? 'دخول الطلاب' : 'اعمل حسابك'}</a>`
           : `<a class="btn btn-ghost btn-block" href="/subscribe">ابعت طلب تاني</a>`
       }
       <a class="btn btn-ghost btn-block" href="/">الرئيسية</a>

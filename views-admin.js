@@ -160,6 +160,11 @@ function lessonForm({ site, courses, lesson, exam, error }) {
         <span class="hint">الصق لينك يوتيوب عادي، أو لينك ملف فيديو.</span>
       </div>
       <div class="field">
+        <label for="audio">الشرح بالصوت (mp3 / m4a)</label>
+        <input id="audio" name="audio" type="file" accept="audio/*">
+        <span class="hint">${l.audio ? 'الصوت الحالي: ' + esc(l.audio.name) + ' — لو رفعت ملف جديد هيتغير.' : 'ارفع تسجيل الدرس بصوتك.'}</span>
+      </div>
+      <div class="field">
         <label for="sheet">شيت الدرس (PDF)</label>
         <input id="sheet" name="sheet" type="file" accept="application/pdf">
         <span class="hint">${l.sheet ? 'الشيت الحالي: ' + esc(l.sheet.name) + ' — لو رفعت ملف جديد هيتغير.' : 'ارفع ملف PDF.'}</span>

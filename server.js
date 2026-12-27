@@ -588,6 +588,16 @@ function handleAttempt(req, res, attemptId, student) {
 }
 
 // ---------- guarded files ----------
+function handleAudio(req, res, lessonId, student, url) {
+  const lesson = store.getLesson(lessonId);
+  if (!lesson || !lesson.audio) return notFoundPage(res, student, 'الصوت مش موجود');
+  if (!student) return lib.redirect(res, loginUrlFor(url));
+  if (!studentAuth.canOpenLesson(student, lesson))
+    return deny(res, student, 'الصوت ده مش متاح لحسابك', 'الدرس ده جوه كورس مش مفتوح لحسابك.');
+  const file = path.join(UPLOAD_DIR, 'audio', path.basename(decodeURIComponent(lesson.audio.path)));
+  return lib.serveFile(res, file, { inline: lesson.audio.name || 'lesson.m4a', cache: 'private, max-age=0' });
+}
+
 function handleSheet(req, res, lessonId, student, url) {
   const lesson = store.getLesson(lessonId);
   if (!lesson || !lesson.sheet) return notFoundPage(res, student, 'الشيت مش موجود');
@@ -789,6 +799,8 @@ const server = http.createServer(async (req, res) => {
         return handleCourse(req, res, decodeURIComponent(pathname.slice(8)), student, url);
       let m = pathname.match(/^\/sheet\/([^/]+)$/);
       if (m) return handleSheet(req, res, decodeURIComponent(m[1]), student, url);
+      m = pathname.match(/^\/audio\/([^/]+)$/);
+      if (m) return handleAudio(req, res, decodeURIComponent(m[1]), student, url);
       m = pathname.match(/^\/media\/([^/]+)$/);
       if (m) return handleMedia(req, res, decodeURIComponent(m[1]), student, url);
       m = pathname.match(/^\/lesson\/([^/]+)\/exam$/);

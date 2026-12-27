@@ -264,23 +264,62 @@ function yearPage({ site, year, courses, lessonCounts }) {
   </section>`;
 }
 
+function lessonPartRow({ href, icon, cls, title, muted, external }) {
+  if (muted) {
+    return `<li><span class="lp-row is-muted"><span class="lp-ico ${cls}">${icon}</span><span class="lp-title">${esc(
+      title
+    )}</span><span class="lp-soon">قريب</span></span></li>`;
+  }
+  return `<li><a class="lp-row" href="${esc(href)}"${external ? ' target="_blank" rel="noopener"' : ''}>
+    <span class="lp-ico ${cls}">${icon}</span><span class="lp-title">${esc(title)}</span>
+    <span class="lp-go" aria-hidden="true">‹</span></a></li>`;
+}
+
 function coursePage({ site, course, year, lessons, examCount }) {
   const rows = lessons
     .map((l, i) => {
       const chips = [];
+      if (l.audio) chips.push('صوت');
       if (l.video && l.video.type && l.video.type !== 'none') chips.push('فيديو');
       if (l.sheet) chips.push('شيت PDF');
       chips.push('واجب');
       if (l.hasExam) chips.push('امتحان');
-      return `<a class="lesson-row" href="/lesson/${esc(l.id)}">
-        <span class="lesson-num">${i + 1}</span>
-        <span class="lesson-body">
-          <span class="lesson-title">${esc(l.title)}</span>
-          <span class="lesson-desc">${esc(l.description || '')}</span>
-          <span class="lesson-chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</span>
-        </span>
-        <span class="lesson-go" aria-hidden="true">←</span>
-      </a>`;
+
+      const parts = [
+        lessonPartRow({ href: '/lesson/' + l.id + '#audio', icon: '♪', cls: 'ico-audio', title: 'الشرح بالصوت', muted: !l.audio }),
+        lessonPartRow({
+          href: '/lesson/' + l.id + '#video',
+          icon: '▶',
+          cls: 'ico-video',
+          title: 'الأنيميشن والفيديو',
+          muted: !(l.video && l.video.type && l.video.type !== 'none'),
+        }),
+        lessonPartRow({
+          href: '/sheet/' + l.id + '?view=1',
+          icon: 'PDF',
+          cls: 'ico-pdf',
+          title: 'الشيت والـ PDF',
+          muted: !l.sheet,
+          external: true,
+        }),
+        lessonPartRow({ href: '/lesson/' + l.id + '/exam', icon: '✎', cls: 'ico-exam', title: 'امتحان', muted: !l.hasExam }),
+        lessonPartRow({ href: '/lesson/' + l.id + '/homework', icon: '⬆', cls: 'ico-hw', title: 'واجب تسلمه' }),
+      ].join('');
+
+      return `<details class="lesson-acc">
+        <summary class="lesson-row">
+          <span class="lesson-num">${i + 1}</span>
+          <span class="lesson-body">
+            <span class="lesson-title">${esc(l.title)}</span>
+            <span class="lesson-desc">${esc(l.description || '')}</span>
+            <span class="lesson-chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</span>
+          </span>
+          <span class="lesson-toggle" aria-hidden="true">⌄</span>
+        </summary>
+        <ul class="lp-list">${parts}
+          <li><a class="lp-open" href="/lesson/${esc(l.id)}">افتح الدرس كامل <span aria-hidden="true">←</span></a></li>
+        </ul>
+      </details>`;
     })
     .join('');
 
@@ -297,7 +336,7 @@ function coursePage({ site, course, year, lessons, examCount }) {
     </div>
   </section>
   <section class="wrap section">
-    <div class="section-head"><h2 class="section-title">محتوى الكورس</h2><p class="section-sub">الدروس بالترتيب من الأول للآخر</p></div>
+    <div class="section-head"><h2 class="section-title">محتوى الكورس</h2><p class="section-sub">اضغط على الدرس تشوف أجزاءه</p></div>
     <div class="lesson-list">${rows || '<p class="empty">الكورس لسه فاضي — الدروس هتتضاف قريب.</p>'}</div>
   </section>`;
 }

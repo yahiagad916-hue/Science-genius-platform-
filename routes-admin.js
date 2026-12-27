@@ -190,6 +190,27 @@ function saveSheetFile(lessonId, file) {
   };
 }
 
+function saveAudioFile(lessonId, file) {
+  if (!file || !file.filename || !file.data || !file.data.length) return null;
+  const isAudio =
+    /^audio\//i.test(file.contentType || '') || /\.(mp3|m4a|aac|wav|ogg|opus)$/i.test(file.filename);
+  if (!isAudio) return { error: 'ملف الصوت لازم يكون mp3 أو m4a أو wav.' };
+  if (file.data.length > 40 * 1024 * 1024) return { error: 'ملف الصوت كبير — أقصى حجم 40 ميجا.' };
+  const dir = path.join(UPLOAD_DIR, 'audio');
+  fs.mkdirSync(dir, { recursive: true });
+  const stored = lessonId + '-' + lib.safeName(file.filename);
+  fs.writeFileSync(path.join(dir, stored), file.data);
+  cloud.touch();
+  return {
+    audio: {
+      path: '/uploads/audio/' + encodeURIComponent(stored),
+      name: file.filename,
+      size: file.data.length,
+      storedAt: store.nowISO(),
+    },
+  };
+}
+
 async function readMultipart(req, limit) {
   const raw = await lib.readBody(req, limit || 32 * 1024 * 1024);
   const ctype = req.headers['content-type'] || '';
@@ -273,6 +294,7 @@ async function handle(req, res, ctx) {
     const examParsed = parseExamJson(fields.examJson);
     const sheetRes = saveSheetFile(lessonId, files.sheet);
     if (sheetRes && sheetRes.error) return lib.redirect(res, `${A}/lesson/new?err=sheet`);
+    const audioRes = saveAudioFile(lessonId, files.audio);
     const lesson = {
       id: lessonId,
       courseId: fields.courseId || (store.listCourses()[0] || {}).id,
@@ -281,6 +303,7 @@ async function handle(req, res, ctx) {
       order: Number(fields.order) || store.lessonsOfCourse(fields.courseId).length + 1,
       video: lib.parseVideo(fields.videoUrl),
       sheet: sheetRes ? sheetRes.sheet : null,
+      audio: audioRes && audioRes.audio ? audioRes.audio : null,
       createdAt: store.nowISO(),
     };
     store.saveLesson(lesson);
@@ -304,6 +327,7 @@ async function handle(req, res, ctx) {
     if (!existing) return lib.redirect(res, `${A}?tab=lessons`);
     const { fields, files } = await readMultipart(req);
     const sheetRes = saveSheetFile(lessonId, files.sheet);
+    const audioRes = saveAudioFile(lessonId, files.audio);
     if (sheetRes && sheetRes.error) {
       return lib.redirect(res, `${A}/lesson/` + lessonId + '/edit?err=sheet');
     }
@@ -314,6 +338,7 @@ async function handle(req, res, ctx) {
       order: Number(fields.order) || existing.order,
       video: lib.parseVideo(fields.videoUrl),
       sheet: sheetRes ? sheetRes.sheet : existing.sheet,
+      audio: audioRes && audioRes.audio ? audioRes.audio : existing.audio,
       updatedAt: store.nowISO(),
     });
     store.saveLesson(updated);

@@ -585,3 +585,28 @@ a.lc-row:active{transform:translateY(0)}
 .cc-bar{flex:1;height:6px;border-radius:999px;background:var(--line);overflow:hidden}
 .cc-bar>span{display:block;height:100%;background:linear-gradient(90deg,var(--brand-2),var(--cyan));border-radius:999px}
 .cc-pct{font-size:11.5px;font-weight:800;color:var(--brand-2)}
+
+/* ---------- lesson accordion + parts ---------- */
+.lesson-acc{border:1px solid var(--line);border-radius:18px;background:var(--card);box-shadow:0 1px 2px rgba(8,23,47,.04);overflow:hidden}
+.lesson-acc+.lesson-acc{margin-top:10px}
+.lesson-acc>summary{list-style:none;cursor:pointer}
+.lesson-acc>summary::-webkit-details-marker{display:none}
+.lesson-acc>summary.lesson-row{border:0;border-radius:0;box-shadow:none;background:transparent}
+.lesson-acc[open]>summary.lesson-row{background:var(--brand-soft)}
+.lesson-toggle{flex:0 0 auto;font-size:20px;color:var(--muted);line-height:1;transition:transform .15s ease}
+.lesson-acc[open] .lesson-toggle{transform:rotate(180deg)}
+.lp-list{list-style:none;margin:0;padding:8px 10px 12px;display:grid;gap:6px}
+.lp-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;text-decoration:none;color:inherit}
+a.lp-row:hover{background:var(--bg)}
+.lp-ico{flex:0 0 auto;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:12px;font-weight:800}
+.ico-audio{background:#EDE9FE;color:#5B21B6;font-size:16px}
+.ico-video{background:var(--cyan-soft);color:var(--cyan-deep);font-size:13px}
+.lp-title{flex:1;font-size:14px;font-weight:700;color:var(--ink)}
+.lp-go{color:var(--muted);font-size:18px}
+.lp-soon{font-size:11px;font-weight:700;color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+.lp-row.is-muted{opacity:.55}
+.lp-open{display:block;text-align:center;padding:11px;border-radius:12px;background:var(--brand);color:#fff;font-weight:800;font-size:13.5px;text-decoration:none;margin-top:2px}
+
+/* ---------- lesson sections ---------- */
+.lesson-sec{margin-top:22px;scroll-margin-top:80px}
+.lesson-audio{width:100%;margin-top:8px;border-radius:14px}

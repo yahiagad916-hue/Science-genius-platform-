@@ -41,7 +41,7 @@ function videoBlock(video, title, lessonId) {
 
 function contentRow({ href, icon, cls, title, sub, muted, external }) {
   const inner = `<span class="lc-ico ${cls}">${icon}</span>
-        <span class="lc-main"><strong>${esc(title)}</strong><em>${esc(sub)}</em></span>
+        <span class="lc-main"><strong>${esc(title)}</strong><em dir="auto">${esc(sub)}</em></span>
         ${muted ? '<span class="lc-soon">قريب</span>' : '<span class="lc-go" aria-hidden="true">‹</span>'}`;
   if (muted) return `<li><span class="lc-row is-muted">${inner}</span></li>`;
   return `<li><a class="lc-row" href="${esc(href)}"${external ? ' target="_blank" rel="noopener"' : ''}>${inner}</a></li>`;
@@ -49,40 +49,57 @@ function contentRow({ href, icon, cls, title, sub, muted, external }) {
 
 function lessonPage({ site, lesson, course, year, exam, student }) {
   const hwCount = lesson.homeworkCount || 0;
+  const hasVideo = !!(lesson.video && lesson.video.type && lesson.video.type !== 'none');
+
+  const audioRow = contentRow({
+    href: '#audio',
+    icon: '♪',
+    cls: 'ico-audio',
+    title: 'الشرح بالصوت',
+    sub: lesson.audio ? lesson.audio.name || 'تسجيل الدرس' : 'هيتضاف قريب',
+    muted: !lesson.audio,
+  });
+
+  const videoRow = contentRow({
+    href: '#video',
+    icon: '▶',
+    cls: 'ico-video',
+    title: 'الأنيميشن والفيديو',
+    sub: hasVideo ? 'فيديو الدرس' : 'هيتضاف قريب',
+    muted: !hasVideo,
+  });
 
   const sheetRow = contentRow({
     href: '/sheet/' + lesson.id + '?view=1',
     icon: 'PDF',
     cls: 'ico-pdf',
-    title: 'شيت الدرس',
+    title: 'الشيت والـ PDF',
     sub: lesson.sheet
       ? (lesson.sheet.name || 'ملخص الدرس') + (lesson.sheet.size ? ' · ' + fmtSize(lesson.sheet.size) : '')
-      : 'الشيت هيتضاف قريب',
+      : 'هيتضاف قريب',
     muted: !lesson.sheet,
     external: true,
-  });
-
-  const hwRow = contentRow({
-    href: '/lesson/' + lesson.id + '/homework',
-    icon: '⬆',
-    cls: 'ico-hw',
-    title: 'الواجب',
-    sub: hwCount ? hwCount + ' تسليم' : 'ارفع صورة الحل أو ملف PDF',
   });
 
   const examRow = contentRow({
     href: '/lesson/' + lesson.id + '/exam',
     icon: '✎',
     cls: 'ico-exam',
-    title: 'امتحان الدرس',
-    sub: exam ? exam.questions.length + ' أسئلة اختيار من متعدد' : 'الامتحان هيتضاف قريب',
+    title: 'امتحان',
+    sub: exam ? exam.questions.length + ' أسئلة اختيار من متعدد' : 'هيتضاف قريب',
     muted: !exam,
+  });
+
+  const hwRow = contentRow({
+    href: '/lesson/' + lesson.id + '/homework',
+    icon: '⬆',
+    cls: 'ico-hw',
+    title: 'واجب تسلمه',
+    sub: hwCount ? hwCount + ' تسليم' : 'ارفع صورة الحل أو ملف PDF',
   });
 
   return `<section class="wrap lesson-wrap">
     <div class="crumb"><a href="/">الرئيسية</a> <span>/</span> <a href="/course/${esc(course.id)}">${esc(course.title)}</a> <span>/</span> <span>${esc(lesson.title)}</span></div>
-
-    ${videoBlock(lesson.video, lesson.title, lesson.id)}
 
     <header class="lesson-head">
       <span class="subject-badge">${esc(course.subject || 'درس')}</span>
@@ -96,10 +113,26 @@ function lessonPage({ site, lesson, course, year, exam, student }) {
     <section class="lesson-content">
       <h2 class="lc-title">محتوى الدرس</h2>
       <ul class="lc-list">
+        ${audioRow}
+        ${videoRow}
         ${sheetRow}
-        ${hwRow}
         ${examRow}
+        ${hwRow}
       </ul>
+    </section>
+
+    ${
+      lesson.audio
+        ? `<section class="lesson-sec" id="audio">
+            <h2 class="lc-title">الشرح بالصوت</h2>
+            <audio class="lesson-audio" controls preload="metadata" src="/audio/${esc(lesson.id)}"></audio>
+          </section>`
+        : ''
+    }
+
+    <section class="lesson-sec" id="video">
+      <h2 class="lc-title">الأنيميشن والفيديو</h2>
+      ${videoBlock(lesson.video, lesson.title, lesson.id)}
     </section>
   </section>`;
 }

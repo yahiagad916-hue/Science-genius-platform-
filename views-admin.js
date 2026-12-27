@@ -342,6 +342,7 @@ function adminPage({ site, tab, courses, lessons, homework, attempts, students, 
 
 function courseForm({ site, course, error }) {
   const c = course || {};
+  const g = c.gate || {};
   const years = (site.years || [])
     .map((y) => `<option value="${esc(y.id)}"${c.yearId === y.id ? ' selected' : ''}>${esc(y.name)}</option>`)
     .join('');
@@ -361,6 +362,13 @@ function courseForm({ site, course, error }) {
         <div class="field"><label for="c-price">سعر الكورس (جنيه)</label><input id="c-price" name="price" type="number" min="0" step="1" value="${esc(c.price || '')}" placeholder="مثال: 350"></div>
         <div class="field"><label for="c-order">الترتيب</label><input id="c-order" name="order" type="number" min="1" value="${esc(c.order || 1)}"></div>
       </div>
+      <fieldset class="gate-box">
+        <legend>قفل الدروس</legend>
+        <p class="hint">لما يكون مفتوح، الدرس ما بيفتحش غير لما الطالب يخلّص اللى قبله.</p>
+        <label class="check"><input type="checkbox" name="gateEnabled" value="1"${g.enabled !== false ? ' checked' : ''}> الدرس اللى بعده مقفول لحد ما يخلّص</label>
+        <label class="check"><input type="checkbox" name="requireHomework" value="1"${g.requireHomework !== false ? ' checked' : ''}> لازم يسلّم الواجب</label>
+        <div class="field"><label for="c-pass">أقل درجة فى الامتحان (%)</label><input id="c-pass" name="passScore" type="number" min="0" max="100" value="${esc(g.passScore != null ? g.passScore : 60)}"></div>
+      </fieldset>
       <div class="form-actions"><button class="btn btn-primary btn-lg" type="submit">${isEdit ? 'احفظ' : 'أضف الكورس'}</button><a class="btn btn-ghost" href="${A}?tab=courses">إلغاء</a></div>
     </form>
   </section>`;

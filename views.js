@@ -275,7 +275,7 @@ function lessonPartRow({ href, icon, cls, title, muted, external }) {
     <span class="lp-go" aria-hidden="true">‹</span></a></li>`;
 }
 
-function coursePage({ site, course, year, lessons, examCount }) {
+function coursePage({ site, course, year, lessons, examCount, locks = {} }) {
   const rows = lessons
     .map((l, i) => {
       const chips = [];
@@ -306,6 +306,20 @@ function coursePage({ site, course, year, lessons, examCount }) {
         lessonPartRow({ href: '/lesson/' + l.id + '/homework', icon: '⬆', cls: 'ico-hw', title: 'واجب تسلمه' }),
       ].join('');
 
+      const lockedBy = locks[l.id];
+      if (lockedBy) {
+        return `<details class="lesson-acc is-locked">
+        <summary class="lesson-row">
+          <span class="lesson-num">${i + 1}</span>
+          <span class="lesson-body">
+            <span class="lesson-title">${esc(l.title)}</span>
+            <span class="lesson-desc">مقفول لحد ما تخلّص «${esc(lockedBy)}»</span>
+            <span class="lesson-chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</span>
+          </span>
+          <span class="lesson-lock" aria-hidden="true">🔒</span>
+        </summary>
+      </details>`;
+      }
       return `<details class="lesson-acc">
         <summary class="lesson-row">
           <span class="lesson-num">${i + 1}</span>

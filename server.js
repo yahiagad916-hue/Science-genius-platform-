@@ -236,6 +236,74 @@ function coursesFor(student) {
   return all.filter((c) => studentAuth.canOpenCourse(student, c.id));
 }
 
+// ---------- lesson gating ----------
+// A course can lock each lesson behind the one before it: hand in the homework
+// and reach the pass mark on the exam, then the next one opens.
+function courseLessonsOrdered(courseId) {
+  return store
+    .lessonsOfCourse(courseId)
+    .slice()
+    .sort((a, b) => (a.order || 1) - (b.order || 1));
+}
+
+function gateFor(course) {
+  const g = (course && course.gate) || {};
+  return {
+    enabled: g.enabled !== false,
+    passScore: Number.isFinite(Number(g.passScore)) && Number(g.passScore) >= 0 ? Number(g.passScore) : 60,
+    requireHomework: g.requireHomework !== false,
+  };
+}
+
+function lessonDone(student, lesson, gate) {
+  const hw = store.listHomework().some((h) => h.studentId === student.id && h.lessonId === lesson.id);
+  const best = store
+    .listAttempts()
+    .filter((a) => a.studentId === student.id && a.lessonId === lesson.id)
+    .reduce((m, a) => Math.max(m, a.percent || 0), 0);
+  const exam = store.examOfLesson(lesson.id);
+  const hwOk = !gate.requireHomework || hw;
+  const examOk = !exam ? true : best >= gate.passScore;
+  return { hwOk, examOk, ok: hwOk && examOk, best, hasHw: hw, hasExam: !!exam, passScore: gate.passScore };
+}
+
+function unlockState(student, lesson) {
+  if (!student || !lesson) return { unlocked: true };
+  const course = store.getCourse(lesson.courseId);
+  const gate = gateFor(course);
+  if (!gate.enabled) return { unlocked: true };
+  const ls = courseLessonsOrdered(lesson.courseId);
+  const i = ls.findIndex((l) => l.id === lesson.id);
+  if (i <= 0) return { unlocked: true };
+  const prev = ls[i - 1];
+  const d = lessonDone(student, prev, gate);
+  return d.ok ? { unlocked: true } : { unlocked: false, prev, need: d };
+}
+
+function lockedPage(res, student, lesson, st) {
+  const site = siteData();
+  const need = st.need || {};
+  const bits = [];
+  if (need.hasExam && !need.examOk) bits.push('تجيب ' + need.passScore + '% فى امتحان «' + st.prev.title + '»');
+  if (need.hasHw === false && !need.hwOk) bits.push('تسلّم واجب «' + st.prev.title + '»');
+  if (need.hasHw && !need.hwOk) bits.push('تسلّم واجب «' + st.prev.title + '»');
+  const course = store.getCourse(lesson.courseId);
+  return lib.html(
+    res,
+    views.layout({
+      site,
+      student,
+      title: 'الدرس مقفول',
+      body: lessonViews.lockedPage({
+        lesson,
+        course,
+        prev: st.prev,
+        reasons: bits.length ? bits : ['تخلّص الدرس اللى قبله'],
+      }),
+    })
+  );
+}
+
 // What a signed-in student has actually done, counted from their own homework
 // and exam attempts. Two steps per lesson: hand in the homework, sit the exam.
 function buildProgress(student, courses, lessons) {
@@ -377,7 +445,22 @@ function handleCourse(req, res, courseId, student, url) {
       site,
       student,
       title: course.title,
-      body: views.coursePage({ site, course, year, lessons, examCount, student }),
+      body: views.coursePage({
+        site,
+        course,
+        year,
+        lessons,
+        examCount,
+        student,
+        locks: (() => {
+          const m = {};
+          lessons.forEach((l) => {
+            const st = unlockState(student, l);
+            m[l.id] = st.unlocked ? null : st.prev.title;
+          });
+          return m;
+        })(),
+      }),
     })
   );
 }
@@ -393,6 +476,8 @@ function handleLesson(req, res, lessonId, query, student, url) {
     return deny(res, student, 'الدرس ده مش متاح لحسابك', 'الدرس ده جوه كورس مش مفتوح لحسابك.');
   const course = withCourseMeta(courseRaw);
   const year = (site.years || []).find((y) => y.id === course.yearId);
+  const gateState = unlockState(student, lesson);
+  if (!gateState.unlocked) return lockedPage(res, student, lesson, gateState);
   const exam = store.examOfLesson(lesson.id);
   const enriched = enrichLesson(lesson);
   lib.html(
@@ -420,6 +505,8 @@ function handleHomeworkPage(req, res, lessonId, query, student, url) {
   if (!student) return lib.redirect(res, loginUrlFor(url));
   const lesson = store.getLesson(lessonId);
   if (!lesson) return notFoundPage(res, student, 'الدرس مش موجود');
+  const gateState = unlockState(student, lesson);
+  if (!gateState.unlocked) return lockedPage(res, student, lesson, gateState);
   const courseRaw = store.getCourse(lesson.courseId);
   if (!courseRaw) return notFoundPage(res, student, 'الكورس مش موجود');
   if (!studentAuth.canOpenLesson(student, lesson))
@@ -506,6 +593,8 @@ function handleExamPage(req, res, lessonId, query, student, url) {
   if (!student) return lib.redirect(res, loginUrlFor(url));
   const lesson = store.getLesson(lessonId);
   if (!lesson) return notFoundPage(res, student, 'الدرس مش موجود');
+  const gateState = unlockState(student, lesson);
+  if (!gateState.unlocked) return lockedPage(res, student, lesson, gateState);
   if (!studentAuth.canOpenLesson(student, lesson))
     return deny(res, student, 'الامتحان ده مش متاح لحسابك', 'الامتحان ده جوه كورس مش مفتوح لحسابك.');
   const exam = store.examOfLesson(lesson.id);

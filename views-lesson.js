@@ -148,6 +148,22 @@ function lessonPage({ site, lesson, course, year, exam, student }) {
   </section>`;
 }
 
+function lockedPage({ lesson, course, prev, reasons }) {
+  const list = reasons.map((r) => `<li>${esc(r)}</li>`).join('');
+  return `<section class="wrap lesson-wrap">
+    <div class="crumb"><a href="/course/${esc(course.id)}">${esc(course.title)}</a> <span>/</span> <span>${esc(
+    lesson.title
+  )}</span></div>
+    <div class="lock-card">
+      <div class="lock-ico" aria-hidden="true">🔒</div>
+      <h1 class="lock-title">الدرس ده مقفول لسه</h1>
+      <p class="lock-sub">عشان يفتح، لازم تخلّص الدرس اللى قبله:</p>
+      <ul class="lock-list">${list}</ul>
+      <a class="btn btn-primary btn-lg" href="/lesson/${esc(prev.id)}">روح لدرس «${esc(prev.title)}»</a>
+    </div>
+  </section>`;
+}
+
 function sheetViewPage({ site, lesson, course, student }) {
   return `<section class="wrap lesson-wrap sheet-view">
     <div class="crumb"><a href="/course/${esc(course.id)}">${esc(course.title)}</a> <span>/</span> <a href="/lesson/${esc(
@@ -313,4 +329,4 @@ function messagePage({ site, title, text, cta, ctaHref, code }) {
   </section>`;
 }
 
-module.exports = { lessonPage, homeworkPage, sheetViewPage, examPage, resultPage, messagePage, videoBlock };
+module.exports = { lessonPage, lockedPage, homeworkPage, sheetViewPage, examPage, resultPage, messagePage, videoBlock };

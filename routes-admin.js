@@ -410,6 +410,11 @@ async function handle(req, res, ctx) {
       description: String(fields.description || '').trim(),
       price: Math.max(0, Number(fields.price) || 0),
       order: Number(fields.order) || store.listCourses().length + 1,
+      gate: {
+        enabled: fields.gateEnabled === '1',
+        passScore: Math.min(100, Math.max(0, Number(fields.passScore) || 60)),
+        requireHomework: fields.requireHomework === '1',
+      },
       createdAt: store.nowISO(),
     });
     return lib.redirect(res, `${A}?tab=courses&notice=` + encodeURIComponent('تم إضافة الكورس ✓'));
@@ -429,6 +434,11 @@ async function handle(req, res, ctx) {
         description: String(fields.description || '').trim(),
         price: Math.max(0, Number(fields.price) || 0),
         order: Number(fields.order) || existing.order,
+        gate: {
+          enabled: fields.gateEnabled === '1',
+          passScore: Math.min(100, Math.max(0, Number(fields.passScore) || 60)),
+          requireHomework: fields.requireHomework === '1',
+        },
         updatedAt: store.nowISO(),
       })
     );

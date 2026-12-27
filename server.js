@@ -588,6 +588,31 @@ function handleAttempt(req, res, attemptId, student) {
 }
 
 // ---------- guarded files ----------
+function handleSheetView(req, res, lessonId, student, url) {
+  const site = siteData();
+  if (!student) return lib.redirect(res, loginUrlFor(url));
+  const lesson = store.getLesson(lessonId);
+  if (!lesson || !lesson.sheet) return notFoundPage(res, student, 'الشيت مش موجود');
+  const courseRaw = store.getCourse(lesson.courseId);
+  if (!courseRaw) return notFoundPage(res, student, 'الكورس مش موجود');
+  if (!studentAuth.canOpenLesson(student, lesson))
+    return deny(res, student, 'الشيت ده مش متاح لحسابك', 'الشيت ده جوه كورس مش مفتوح لحسابك.');
+  lib.html(
+    res,
+    views.layout({
+      site,
+      student,
+      title: 'شيت ' + lesson.title,
+      body: lessonViews.sheetViewPage({
+        site,
+        lesson,
+        course: withCourseMeta(courseRaw),
+        student,
+      }),
+    })
+  );
+}
+
 function handleAudio(req, res, lessonId, student, url) {
   const lesson = store.getLesson(lessonId);
   if (!lesson || !lesson.audio) return notFoundPage(res, student, 'الصوت مش موجود');
@@ -801,6 +826,8 @@ const server = http.createServer(async (req, res) => {
       if (m) return handleSheet(req, res, decodeURIComponent(m[1]), student, url);
       m = pathname.match(/^\/audio\/([^/]+)$/);
       if (m) return handleAudio(req, res, decodeURIComponent(m[1]), student, url);
+      m = pathname.match(/^\/sheet\/([^/]+)\/view$/);
+      if (m) return handleSheetView(req, res, decodeURIComponent(m[1]), student, url);
       m = pathname.match(/^\/media\/([^/]+)$/);
       if (m) return handleMedia(req, res, decodeURIComponent(m[1]), student, url);
       m = pathname.match(/^\/lesson\/([^/]+)\/exam$/);

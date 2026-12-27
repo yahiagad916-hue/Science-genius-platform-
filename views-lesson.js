@@ -2,11 +2,22 @@
 // Lesson, exam, result and error pages.
 const { esc, fmtSize, layout, statPill } = require('./views');
 
-function videoBlock(video, title, lessonId) {
+function watermark(student) {
+  if (!student) return '';
+  const label = esc((student.name || '') + ' · ' + (student.phone || ''));
+  const cells = Array.from({ length: 9 })
+    .map(() => `<span>${label}</span>`)
+    .join('');
+  return `<div class="wm-layer" aria-hidden="true">${cells}</div>`;
+}
+
+function videoBlock(video, title, lessonId, student) {
   if (video && video.type === 'youtube' && video.embedId) {
     return `<div class="video-wrap"><iframe src="https://www.youtube-nocookie.com/embed/${esc(
       video.embedId
-    )}" title="${esc(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
+    )}" title="${esc(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe>${watermark(
+      student
+    )}</div>`;
   }
   if (video && video.type === 'file' && video.src) {
     const cover = video.placeholder
@@ -19,7 +30,7 @@ function videoBlock(video, title, lessonId) {
     const src = lessonId ? '/media/' + encodeURIComponent(lessonId) : video.src;
     return `<div class="video-wrap${cover ? ' has-cover' : ''}"><video controls playsinline preload="metadata" src="${esc(
       src
-    )}"></video>${cover}</div>`;
+    )}"></video>${cover}${watermark(student)}</div>`;
   }
   if (video && video.type === 'link' && video.url) {
     return `<div class="video-wrap video-empty">
@@ -70,7 +81,7 @@ function lessonPage({ site, lesson, course, year, exam, student }) {
   });
 
   const sheetRow = contentRow({
-    href: '/sheet/' + lesson.id + '?view=1',
+    href: '/sheet/' + lesson.id + '/view',
     icon: 'PDF',
     cls: 'ico-pdf',
     title: 'الشيت والـ PDF',
@@ -132,8 +143,21 @@ function lessonPage({ site, lesson, course, year, exam, student }) {
 
     <section class="lesson-sec" id="video">
       <h2 class="lc-title">الأنيميشن والفيديو</h2>
-      ${videoBlock(lesson.video, lesson.title, lesson.id)}
+      ${videoBlock(lesson.video, lesson.title, lesson.id, student)}
     </section>
+  </section>`;
+}
+
+function sheetViewPage({ site, lesson, course, student }) {
+  return `<section class="wrap lesson-wrap sheet-view">
+    <div class="crumb"><a href="/course/${esc(course.id)}">${esc(course.title)}</a> <span>/</span> <a href="/lesson/${esc(
+    lesson.id
+  )}">${esc(lesson.title)}</a> <span>/</span> <span>الشيت</span></div>
+    <div class="sheet-frame">
+      <iframe src="/sheet/${esc(lesson.id)}?view=1" title="${esc(lesson.title)}"></iframe>
+      ${watermark(student)}
+    </div>
+    <p class="form-note">الشيت متسجل باسم ${esc(student ? student.name : '')} — النسخة دي ليك لوحدك.</p>
   </section>`;
 }
 
@@ -289,4 +313,4 @@ function messagePage({ site, title, text, cta, ctaHref, code }) {
   </section>`;
 }
 
-module.exports = { lessonPage, homeworkPage, examPage, resultPage, messagePage, videoBlock };
+module.exports = { lessonPage, homeworkPage, sheetViewPage, examPage, resultPage, messagePage, videoBlock };

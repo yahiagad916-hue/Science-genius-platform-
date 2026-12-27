@@ -295,7 +295,7 @@ function coursePage({ site, course, year, lessons, examCount }) {
           muted: !(l.video && l.video.type && l.video.type !== 'none'),
         }),
         lessonPartRow({
-          href: '/sheet/' + l.id + '?view=1',
+          href: '/sheet/' + l.id + '/view',
           icon: 'PDF',
           cls: 'ico-pdf',
           title: 'الشيت والـ PDF',

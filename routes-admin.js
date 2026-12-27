@@ -12,6 +12,7 @@ const studentAuth = require('./student-auth');
 const payments = require('./payments');
 
 const ROOT = __dirname;
+const cloud = require('./cloud');
 const UPLOAD_DIR = path.join(ROOT, 'uploads');
 const COOKIE = 'sg_admin';
 
@@ -178,6 +179,7 @@ function saveSheetFile(lessonId, file) {
   fs.mkdirSync(dir, { recursive: true });
   const stored = lessonId + '-' + lib.safeName(file.filename);
   fs.writeFileSync(path.join(dir, stored), file.data);
+  cloud.touch();
   return {
     sheet: {
       path: '/uploads/sheets/' + encodeURIComponent(stored),

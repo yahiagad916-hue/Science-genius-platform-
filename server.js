@@ -7,6 +7,7 @@ const store = require('./store');
 const lib = require('./lib');
 const views = require('./views');
 const lessonViews = require('./views-lesson');
+const cloud = require('./cloud');
 const studentViews = require('./views-student');
 const studentAuth = require('./student-auth');
 const adminRoutes = require('./routes-admin');
@@ -414,6 +415,7 @@ async function handleHomeworkPost(req, res, lessonId, student, url) {
   fs.mkdirSync(dir, { recursive: true });
   const stored = hwId + '__' + lib.safeName(file.filename);
   fs.writeFileSync(path.join(dir, stored), file.data);
+  cloud.touch();
 
   store.addHomework({
     id: hwId,
@@ -769,9 +771,17 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
-  server.listen(PORT, HOST, () => {
-    console.log('Science Genius platform running on http://' + HOST + ':' + PORT);
-  });
+  // Restore the real data before answering anyone: a fresh container only has
+  // the snapshot from the image.
+  cloud
+    .pull()
+    .catch((e) => console.error('[cloud] boot pull failed:', e && e.message))
+    .then(() => {
+      cloud.start();
+      server.listen(PORT, HOST, () => {
+        console.log('Science Genius platform running on http://' + HOST + ':' + PORT);
+      });
+    });
 }
 
 module.exports = server;

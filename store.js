@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const cloud = require('./cloud');
 
 // DATA_DIR lets the test suite run against a throwaway copy of the collections.
 // Production never sets it.
@@ -44,6 +45,7 @@ function write(name, value) {
   const tmp = p + '.tmp-' + process.pid;
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8');
   fs.renameSync(tmp, p);
+  cloud.touch();
   return value;
 }
 
@@ -305,6 +307,11 @@ function nextOrderNo() {
 function sessionSecret() {
   const env = String(process.env.APP_SECRET || '').trim();
   if (env.length >= 16) return env;
+  // Sessions have to survive a redeploy, and the container's filesystem does not.
+  // The GitHub token is already a long random secret held in the environment, so
+  // it doubles as the fallback signing key when APP_SECRET is not set.
+  const token = String(process.env.GITHUB_TOKEN || '').trim();
+  if (token.length >= 16) return crypto.createHash('sha256').update('sg-session:' + token).digest('hex');
   return adminSecret();
 }
 

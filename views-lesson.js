@@ -39,38 +39,50 @@ function videoBlock(video, title, lessonId) {
   </div>`;
 }
 
-function lessonPage({ site, lesson, course, year, exam, banner, student }) {
-  const sheet = lesson.sheet
-    ? `<div class="card sheet-card">
-        <div class="card-head"><h2>شيت الدرس</h2><span class="chip chip-pdf">PDF</span></div>
-        <p class="card-text">${esc(lesson.sheet.name || 'ملخص الدرس')}${lesson.sheet.size ? ' · ' + fmtSize(lesson.sheet.size) : ''}</p>
-        <a class="btn btn-primary btn-block" href="/sheet/${esc(lesson.id)}">حمّل الشيت</a>
-      </div>`
-    : `<div class="card sheet-card is-muted">
-        <div class="card-head"><h2>شيت الدرس</h2></div>
-        <p class="card-text">الشيت هيتضاف قريب.</p>
-      </div>`;
+function contentRow({ href, icon, cls, title, sub, muted, external }) {
+  const inner = `<span class="lc-ico ${cls}">${icon}</span>
+        <span class="lc-main"><strong>${esc(title)}</strong><em>${esc(sub)}</em></span>
+        ${muted ? '<span class="lc-soon">قريب</span>' : '<span class="lc-go" aria-hidden="true">‹</span>'}`;
+  if (muted) return `<li><span class="lc-row is-muted">${inner}</span></li>`;
+  return `<li><a class="lc-row" href="${esc(href)}"${external ? ' target="_blank" rel="noopener"' : ''}>${inner}</a></li>`;
+}
 
-  const examCard = exam
-    ? `<div class="card exam-card">
-        <div class="card-head"><h2>امتحان الدرس</h2><span class="chip chip-exam">${exam.questions.length} أسئلة</span></div>
-        <p class="card-text">اختيار من متعدد · بيتصحح لوحده · بتشوف الإجابة الصح والشرح بعد التسليم.</p>
-        <a class="btn btn-dark btn-block" href="/lesson/${esc(lesson.id)}/exam">ابدأ الامتحان</a>
-      </div>`
-    : `<div class="card exam-card is-muted">
-        <div class="card-head"><h2>امتحان الدرس</h2></div>
-        <p class="card-text">امتحان الدرس هيتضاف قريب.</p>
-      </div>`;
-
+function lessonPage({ site, lesson, course, year, exam, student }) {
   const hwCount = lesson.homeworkCount || 0;
+
+  const sheetRow = contentRow({
+    href: '/sheet/' + lesson.id + '?view=1',
+    icon: 'PDF',
+    cls: 'ico-pdf',
+    title: 'شيت الدرس',
+    sub: lesson.sheet
+      ? (lesson.sheet.name || 'ملخص الدرس') + (lesson.sheet.size ? ' · ' + fmtSize(lesson.sheet.size) : '')
+      : 'الشيت هيتضاف قريب',
+    muted: !lesson.sheet,
+    external: true,
+  });
+
+  const hwRow = contentRow({
+    href: '/lesson/' + lesson.id + '/homework',
+    icon: '⬆',
+    cls: 'ico-hw',
+    title: 'الواجب',
+    sub: hwCount ? hwCount + ' تسليم' : 'ارفع صورة الحل أو ملف PDF',
+  });
+
+  const examRow = contentRow({
+    href: '/lesson/' + lesson.id + '/exam',
+    icon: '✎',
+    cls: 'ico-exam',
+    title: 'امتحان الدرس',
+    sub: exam ? exam.questions.length + ' أسئلة اختيار من متعدد' : 'الامتحان هيتضاف قريب',
+    muted: !exam,
+  });
 
   return `<section class="wrap lesson-wrap">
     <div class="crumb"><a href="/">الرئيسية</a> <span>/</span> <a href="/course/${esc(course.id)}">${esc(course.title)}</a> <span>/</span> <span>${esc(lesson.title)}</span></div>
 
-    ${banner || ''}
-
     ${videoBlock(lesson.video, lesson.title, lesson.id)}
-
 
     <header class="lesson-head">
       <span class="subject-badge">${esc(course.subject || 'درس')}</span>
@@ -81,10 +93,31 @@ function lessonPage({ site, lesson, course, year, exam, banner, student }) {
   )}</span></div>
     </header>
 
-    <div class="cards-grid">
-      ${sheet}
-      ${examCard}
-    </div>
+    <section class="lesson-content">
+      <h2 class="lc-title">محتوى الدرس</h2>
+      <ul class="lc-list">
+        ${sheetRow}
+        ${hwRow}
+        ${examRow}
+      </ul>
+    </section>
+  </section>`;
+}
+
+function homeworkPage({ site, lesson, course, student, banner }) {
+  const hwCount = lesson.homeworkCount || 0;
+  return `<section class="wrap lesson-wrap">
+    <div class="crumb"><a href="/course/${esc(course.id)}">${esc(course.title)}</a> <span>/</span> <a href="/lesson/${esc(
+    lesson.id
+  )}">${esc(lesson.title)}</a> <span>/</span> <span>الواجب</span></div>
+
+    ${banner || ''}
+
+    <header class="lesson-head">
+      <span class="subject-badge">واجب</span>
+      <h1 class="lesson-h1">${esc(lesson.title)}</h1>
+      <div class="lesson-meta"><span class="chip">${hwCount} تسليم</span></div>
+    </header>
 
     <section class="card hw-card" id="homework">
       <div class="card-head">
@@ -223,4 +256,4 @@ function messagePage({ site, title, text, cta, ctaHref, code }) {
   </section>`;
 }
 
-module.exports = { lessonPage, examPage, resultPage, messagePage, videoBlock };
+module.exports = { lessonPage, homeworkPage, examPage, resultPage, messagePage, videoBlock };

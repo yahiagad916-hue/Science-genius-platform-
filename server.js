@@ -349,6 +349,32 @@ function handleLesson(req, res, lessonId, query, student, url) {
 }
 
 // ---------- homework ----------
+function handleHomeworkPage(req, res, lessonId, query, student, url) {
+  const site = siteData();
+  if (!student) return lib.redirect(res, loginUrlFor(url));
+  const lesson = store.getLesson(lessonId);
+  if (!lesson) return notFoundPage(res, student, 'الدرس مش موجود');
+  const courseRaw = store.getCourse(lesson.courseId);
+  if (!courseRaw) return notFoundPage(res, student, 'الكورس مش موجود');
+  if (!studentAuth.canOpenLesson(student, lesson))
+    return deny(res, student, 'الدرس ده مش متاح لحسابك', 'الدرس ده جوه كورس مش مفتوح لحسابك.');
+  lib.html(
+    res,
+    views.layout({
+      site,
+      student,
+      title: 'واجب ' + lesson.title,
+      body: lessonViews.homeworkPage({
+        site,
+        lesson: enrichLesson(lesson),
+        course: withCourseMeta(courseRaw),
+        student,
+        banner: hwBanner(query),
+      }),
+    })
+  );
+}
+
 async function handleHomeworkPost(req, res, lessonId, student, url) {
   const lesson = store.getLesson(lessonId);
   if (!student) return lib.redirect(res, loginUrlFor(url));
@@ -361,12 +387,12 @@ async function handleHomeworkPost(req, res, lessonId, student, url) {
     const raw = await lib.readBody(req, 16 * 1024 * 1024);
     const ctype = req.headers['content-type'] || '';
     const m = ctype.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
-    if (!m) return lib.redirect(res, `/lesson/${lessonId}?hwErr=server#homework`);
+    if (!m) return lib.redirect(res, `/lesson/${lessonId}/homework?hwErr=server#homework`);
     parsed = lib.parseMultipart(raw, (m[1] || m[2]).trim());
   } catch (e) {
     return lib.redirect(
       res,
-      `/lesson/${lessonId}?hwErr=${e.code === 'TOO_LARGE' ? 'size' : 'server'}#homework`
+      `/lesson/${lessonId}/homework?hwErr=${e.code === 'TOO_LARGE' ? 'size' : 'server'}#homework`
     );
   }
 
@@ -375,13 +401,13 @@ async function handleHomeworkPost(req, res, lessonId, student, url) {
   const phone = student.phone;
 
   if (!file || !file.filename || !file.data || file.data.length === 0)
-    return lib.redirect(res, `/lesson/${lessonId}?hwErr=file#homework`);
+    return lib.redirect(res, `/lesson/${lessonId}/homework?hwErr=file#homework`);
   if (file.data.length > 15 * 1024 * 1024)
-    return lib.redirect(res, `/lesson/${lessonId}?hwErr=size#homework`);
+    return lib.redirect(res, `/lesson/${lessonId}/homework?hwErr=size#homework`);
 
   const isPdf = /pdf/i.test(file.contentType) || /\.pdf$/i.test(file.filename);
   const isImg = /^image\//i.test(file.contentType) || /\.(jpe?g|png|heic|webp)$/i.test(file.filename);
-  if (!isPdf && !isImg) return lib.redirect(res, `/lesson/${lessonId}?hwErr=type#homework`);
+  if (!isPdf && !isImg) return lib.redirect(res, `/lesson/${lessonId}/homework?hwErr=type#homework`);
 
   const hwId = store.id('hw');
   const dir = path.join(UPLOAD_DIR, 'homework', lesson.id);
@@ -404,7 +430,7 @@ async function handleHomeworkPost(req, res, lessonId, student, url) {
     status: 'new',
   });
 
-  lib.redirect(res, `/lesson/${lessonId}?hw=ok&name=${encodeURIComponent(studentName)}#homework`);
+  lib.redirect(res, `/lesson/${lessonId}/homework?hw=ok&name=${encodeURIComponent(studentName)}#homework`);
 }
 
 // ---------- exams ----------
@@ -502,7 +528,14 @@ function handleSheet(req, res, lessonId, student, url) {
   if (!studentAuth.canOpenLesson(student, lesson))
     return deny(res, student, 'الشيت ده مش متاح لحسابك', 'الشيت ده جوه كورس مش مفتوح لحسابك.');
   const file = path.join(UPLOAD_DIR, 'sheets', path.basename(decodeURIComponent(lesson.sheet.path)));
-  return lib.serveFile(res, file, { download: lesson.sheet.name, cache: 'private, max-age=0' });
+  const inline = url && url.searchParams.get('view') === '1';
+  return lib.serveFile(
+    res,
+    file,
+    inline
+      ? { inline: lesson.sheet.name || 'sheet.pdf', cache: 'private, max-age=0' }
+      : { download: lesson.sheet.name, cache: 'private, max-age=0' }
+  );
 }
 
 function handleMedia(req, res, lessonId, student, url) {
@@ -693,6 +726,8 @@ const server = http.createServer(async (req, res) => {
       if (m) return handleMedia(req, res, decodeURIComponent(m[1]), student, url);
       m = pathname.match(/^\/lesson\/([^/]+)\/exam$/);
       if (m) return handleExamPage(req, res, decodeURIComponent(m[1]), url.searchParams, student, url);
+      m = pathname.match(/^\/lesson\/([^/]+)\/homework$/);
+      if (m) return handleHomeworkPage(req, res, decodeURIComponent(m[1]), url.searchParams, student, url);
       m = pathname.match(/^\/lesson\/([^/]+)$/);
       if (m) return handleLesson(req, res, decodeURIComponent(m[1]), url.searchParams, student, url);
       m = pathname.match(/^\/attempt\/([^/]+)$/);

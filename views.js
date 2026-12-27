@@ -104,8 +104,12 @@ function statPill(n, label) {
   return `<div class="stat"><div class="stat-n">${esc(n)}</div><div class="stat-l">${esc(label)}</div></div>`;
 }
 
-function courseCard(course, lessons) {
+function courseCard(course, lessons, pct) {
   const count = lessons.length;
+  const bar =
+    pct == null
+      ? ''
+      : `<div class="cc-prog"><div class="cc-bar"><span style="width:${pct}%"></span></div><span class="cc-pct">${pct}%</span></div>`;
   return `<a class="course-card" href="/course/${esc(course.id)}">
     <div class="course-top">
       <span class="subject-badge">${esc(course.subject || 'كورس')}</span>
@@ -113,6 +117,7 @@ function courseCard(course, lessons) {
     </div>
     <h3 class="course-title">${esc(course.title)}</h3>
     <p class="course-desc">${esc(course.description || '')}</p>
+    ${bar}
     <div class="course-foot">
       <span class="course-count">${count} ${count === 1 ? 'درس' : 'دروس'}</span>
       <span class="course-go">افتح الكورس <span aria-hidden="true">←</span></span>
@@ -120,7 +125,7 @@ function courseCard(course, lessons) {
   </a>`;
 }
 
-function homePage({ site, courses, lessonCounts, stats, student = null }) {
+function homePage({ site, courses, lessonCounts, stats, student = null, progress = null }) {
   const b = site.brand || {};
   const t = site.teacher || {};
   const years = site.years || [];
@@ -134,7 +139,46 @@ function homePage({ site, courses, lessonCounts, stats, student = null }) {
     })
     .join('');
 
-  const cards = courses.map((c) => courseCard(c, lessonCounts[c.id] || [])).join('');
+  const perCourse = (progress && progress.perCourse) || {};
+  const cards = courses
+    .map((c) => courseCard(c, lessonCounts[c.id] || [], student && progress ? perCourse[c.id] || 0 : null))
+    .join('');
+
+  const progressBlock = student && progress
+    ? `<section class="wrap section" id="progress">
+    <div class="prog-card">
+      <div class="prog-top">
+        <div>
+          <h2 class="prog-title">أهلاً ${esc((student.name || '').split(' ')[0])}</h2>
+          <p class="prog-sub">${
+            progress.done
+              ? 'خلصت ' + progress.done + ' من ' + progress.total + ' خطوة'
+              : 'لسه مبدأتش — ابدأ بأول درس'
+          }</p>
+        </div>
+        <div class="prog-ring" style="--p:${progress.pct}"><span>${progress.pct}%</span></div>
+      </div>
+      <div class="prog-bar"><span style="width:${progress.pct}%"></span></div>
+      ${
+        progress.next
+          ? `<a class="prog-next" href="/lesson/${esc(progress.next.lessonId)}">
+              <span class="pn-kicker">كمّل من هنا</span>
+              <strong>${esc(progress.next.lessonTitle)}</strong>
+              <em>${esc(progress.next.courseTitle)}</em>
+              <span class="pn-go" aria-hidden="true">←</span>
+            </a>`
+          : `<div class="prog-done">خلصت كل الدروس المتاحة لك 🎉</div>`
+      }
+      ${
+        progress.last
+          ? `<div class="prog-last"><span class="pl-k">آخر نتيجة</span><strong>${esc(
+              progress.last.lessonTitle
+            )}</strong><span class="pl-pct">${progress.last.percent}%</span></div>`
+          : ''
+      }
+    </div>
+  </section>`
+    : '';
 
   return `<section class="hero">
     <div class="hero-glow" aria-hidden="true"></div>
@@ -164,6 +208,8 @@ function homePage({ site, courses, lessonCounts, stats, student = null }) {
     </div>
   </section>
 
+  ${progressBlock}
+
   <section class="wrap section" id="years">
     <div class="section-head">
       <h2 class="section-title">السنوات الدراسية</h2>
@@ -182,7 +228,7 @@ function homePage({ site, courses, lessonCounts, stats, student = null }) {
     <div class="course-grid">${cards || `<p class="empty">${student ? 'مفيش كورسات مفتوحة لحسابك لسه — كلّم المدرس.' : 'مفيش كورسات لسه.'}</p>`}</div>
   </section>
 
-  <section class="wrap section">
+  ${student ? '' : `<section class="wrap section">
     <div class="section-head">
       <h2 class="section-title">المنصة بتشتغل إزاي؟</h2>
     </div>
@@ -191,7 +237,7 @@ function homePage({ site, courses, lessonCounts, stats, student = null }) {
       <div class="step"><span class="step-n">2</span><h3>حمّل الشيت وسلّم الواجب</h3><p>نزّل شيت الدرس PDF، حلّه، وصوّر ورقك وارفع الصورة من الموبايل.</p></div>
       <div class="step"><span class="step-n">3</span><h3>امتحن نفسك</h3><p>امتحان اختيار من متعدد بيتصحح في ثانية، وبعدها تشوف الإجابة الصح والشرح.</p></div>
     </div>
-  </section>
+  </section>`}
 
   ${t.name ? `<section class="wrap section teacher-band">
     <div class="teacher-card">

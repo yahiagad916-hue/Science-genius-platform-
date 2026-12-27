@@ -236,6 +236,64 @@ function coursesFor(student) {
   return all.filter((c) => studentAuth.canOpenCourse(student, c.id));
 }
 
+// What a signed-in student has actually done, counted from their own homework
+// and exam attempts. Two steps per lesson: hand in the homework, sit the exam.
+function buildProgress(student, courses, lessons) {
+  if (!student) return null;
+  const hw = new Set(
+    store
+      .listHomework()
+      .filter((h) => h.studentId === student.id)
+      .map((h) => h.lessonId)
+  );
+  const attempts = store.listAttempts().filter((a) => a.studentId === student.id);
+  const sat = new Set(attempts.map((a) => a.lessonId));
+  const byId = {};
+  lessons.forEach((l) => (byId[l.id] = l));
+
+  let total = 0;
+  let done = 0;
+  let next = null;
+  const perCourse = {};
+
+  courses.forEach((c) => {
+    const ls = lessons
+      .filter((l) => l.courseId === c.id)
+      .sort((a, b) => (a.order || 1) - (b.order || 1));
+    let cTotal = 0;
+    let cDone = 0;
+    ls.forEach((l) => {
+      cTotal += 2;
+      if (hw.has(l.id)) cDone += 1;
+      if (sat.has(l.id)) cDone += 1;
+      if (!next && (!hw.has(l.id) || !sat.has(l.id))) {
+        next = { lessonId: l.id, lessonTitle: l.title, courseTitle: c.title };
+      }
+    });
+    perCourse[c.id] = cTotal ? Math.round((cDone / cTotal) * 100) : 0;
+    total += cTotal;
+    done += cDone;
+  });
+
+  const newest = attempts[0];
+  const last =
+    newest && byId[newest.lessonId]
+      ? {
+          lessonTitle: byId[newest.lessonId].title,
+          percent: Math.round(newest.percent || 0),
+        }
+      : null;
+
+  return {
+    total,
+    done,
+    pct: total ? Math.round((done / total) * 100) : 0,
+    next,
+    perCourse,
+    last,
+  };
+}
+
 // ---------- public pages ----------
 function handleHome(req, res, url, student) {
   const site = siteData();
@@ -263,7 +321,14 @@ function handleHome(req, res, url, student) {
       student,
       title: '',
       active: 'home',
-      body: views.homePage({ site, courses, lessonCounts, stats, student }),
+      body: views.homePage({
+        site,
+        courses,
+        lessonCounts,
+        stats,
+        student,
+        progress: buildProgress(student, courses, lessons),
+      }),
     })
   );
 }

@@ -10,7 +10,11 @@ const crypto = require('crypto');
 
 const ROOT = __dirname;
 const TOKEN = String(process.env.GITHUB_TOKEN || '').trim();
-const REPO = String(process.env.GITHUB_REPO || 'yahiagad916-hue/Science-genius-platform-').trim();
+// Student data never goes in the code repo, which has to stay public for the
+// host to build it. It mirrors into a separate private repo.
+const REPO = String(
+  process.env.GITHUB_DATA_REPO || 'yahiagad916-hue/Science-genius-data'
+).trim();
 const BRANCH = String(process.env.GITHUB_BRANCH || 'main').trim();
 const ON = TOKEN.length > 20;
 

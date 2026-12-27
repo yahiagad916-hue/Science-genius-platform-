@@ -218,7 +218,8 @@ PORT=3000 ADMIN_CODE=... ADMIN_PATH=/staffroom-9k4 APP_SECRET=... node server.js
 
 - **مطلوب متغير واحد:** `GITHUB_TOKEN` بتوكن جيت هاب عنده صلاحية كتابة على الريبو.
   من غيره المنصة بتشتغل عادى بس البيانات بترجع كل نشر.
-- اختيارى: `GITHUB_REPO` (الافتراضى `yahiagad916-hue/Science-genius-platform-`)،
+- البيانات بتتنسخ على ريبو تانى مقفول `yahiagad916-hue/Science-genius-data` (ريبو الكود لازم يفضل Public عشان الاستضافة تقراه).
+- اختيارى: `GITHUB_DATA_REPO`،
   `GITHUB_BRANCH` (الافتراضى `main`)، `CLOUD_SYNC_SECONDS` (الافتراضى 45).
 - `data/secret.key` مش بيتنسخ أبداً. عشان الجلسات تفضل شغالة بعد النشر، التوكن نفسه
   بيستخدم كمفتاح توقيع بدل الملف، أو حط `APP_SECRET` لو عايز مفتاح منفصل.
